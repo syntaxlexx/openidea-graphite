@@ -2,3 +2,5 @@
 /dist
 *.oiplugin
 /demo-screenshots
+*.key
+*-key*

@@ -1,11 +1,11 @@
-id = "graphite.stacks"
-name = "Graphite"
-version = "0.2.14"
+id = "syntaxlexx.graphite-stacks"
+name = "Graphite: visual Git for stacked PRs"
+version = "0.2.15"
 description = "Create, stack, and submit pull requests with the Graphite CLI."
 authors = ["SyntaxLexx"]
 homepage = "https://github.com/syntaxlexx/openidea-graphite"
 license = "MIT"
-change-notes = "0.2.14 — Delete an unsubmitted top branch and stage its files."
+change-notes = "0.2.15 — Delete an unsubmitted top branch and stage its files."
 categories = ["vcs"]
 icon = "icon.svg"
 engines.openidea = "^1.21"
@@ -20,7 +20,7 @@ schema = "settings.schema.json"
 
 [[contributes.views]]
 id = "stack-right"
-title = "Graphite"
+title = "Graphite: stacked PRs"
 icon = "icon.svg"
 location = "right"
 web = "web/index.html"
@@ -28,7 +28,7 @@ when = "plugin.graphite.stacks.side != 'left'"
 
 [[contributes.views]]
 id = "stack-left"
-title = "Graphite"
+title = "Graphite: stacked PRs"
 icon = "icon.svg"
 location = "left"
 web = "web/index.html"
