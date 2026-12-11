@@ -24,7 +24,7 @@ title = "Graphite: stacked PRs"
 icon = "icon.svg"
 location = "right"
 web = "web/index.html"
-when = "plugin.graphite.stacks.side != 'left'"
+when = "plugin.syntaxlexx.graphite-stacks.side != 'left'"
 
 [[contributes.views]]
 id = "stack-left"
@@ -32,7 +32,7 @@ title = "Graphite: stacked PRs"
 icon = "icon.svg"
 location = "left"
 web = "web/index.html"
-when = "plugin.graphite.stacks.side == 'left'"
+when = "plugin.syntaxlexx.graphite-stacks.side == 'left'"
 
 [[contributes.statusBar]]
 id = "branch"
