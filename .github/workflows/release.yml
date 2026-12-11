@@ -1,0 +1,105 @@
+# Publishes graphite.stacks-<version>.oiplugin when a version tag is pushed.
+# The tag must match plugin.toml (v0.2.1 for version 0.2.1).
+#
+# Optional repository secret PLUGIN_SIGNING_KEY: the publisher key from
+# `openidea-plugin keygen`. The plugin id is graphite.stacks, so the
+# publisher id is graphite. Without the secret the release is unsigned.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Match the tag to plugin.toml
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(sed -n 's/^version *= *"\(.*\)".*/\1/p' plugin.toml | head -1)"
+          if [ "$tag" != "$version" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match plugin.toml version ${version}"
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build the component
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target wasm32-wasip2
+          mkdir -p dist
+          cp target/wasm32-wasip2/release/openidea_graphite.wasm dist/plugin.wasm
+
+      - name: Install openidea-plugin
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/openidea-plugin.gz" \
+            https://github.com/l0ng-ai/openidea/releases/download/v0.1.59/openidea-plugin-linux-x86_64.gz
+          echo "f47479ed8e66735cb3762fd7817c718aefdce68a20e5c2661e08fa3787dfaa2c  $RUNNER_TEMP/openidea-plugin.gz" | sha256sum -c
+          gzip -dc "$RUNNER_TEMP/openidea-plugin.gz" > "$RUNNER_TEMP/openidea-plugin"
+          chmod +x "$RUNNER_TEMP/openidea-plugin"
+
+      - name: Pack the plugin
+        id: pack
+        env:
+          SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
+          TOOL: ${{ runner.temp }}/openidea-plugin
+        run: |
+          set -euo pipefail
+          if [ -n "$SIGNING_KEY" ]; then
+            key="$RUNNER_TEMP/graphite.key"
+            (umask 077 && printf '%s' "$SIGNING_KEY" > "$key")
+            trap 'rm -f "$key"' EXIT
+            "$TOOL" pack . --key "$key" --publisher graphite
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::PLUGIN_SIGNING_KEY is unset; the package is unsigned"
+            "$TOOL" pack .
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          sha256sum graphite.stacks-*.oiplugin | tee package.sha256
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.pack.outputs.signed }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          package="graphite.stacks-${version}.oiplugin"
+          digest="$(cut -d' ' -f1 package.sha256)"
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "Install from Settings › Plugins › Install Plugin from Package File… (\`${package}\`)."
+            echo
+            echo "SHA-256: \`${digest}\`"
+            echo
+            if [ "$SIGNED" = "true" ]; then
+              echo "Signed by publisher \`graphite\`."
+            else
+              echo "Unsigned. The install page warns, and the community marketplace accepts only a signed package."
+            fi
+          } > "$notes"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$package" package.sha256 --clobber
+          else
+            gh release create "$tag" --title "Graphite ${tag}" --notes-file "$notes" "$package" package.sha256
+          fi
