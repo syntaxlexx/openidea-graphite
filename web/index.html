@@ -171,6 +171,8 @@
       border-radius: 3px;
     }
     .file { cursor: pointer; }
+    .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file .file-open { width: 18px; height: 18px; margin-left: auto; }
     .file input { margin: 0; flex: 0 0 auto; cursor: pointer; }
     .file.added { color: var(--openidea-success); }
     .file.untracked { color: var(--openidea-warning); }
@@ -212,6 +214,21 @@
       color: var(--openidea-fg-on-accent);
       border-color: transparent;
     }
+    .actions button.danger {
+      background: var(--openidea-danger);
+      color: var(--openidea-fg-on-accent);
+      border-color: transparent;
+    }
+    .confirm {
+      flex: 0 0 auto;
+      margin: 0 8px 8px;
+      padding: 8px;
+      border: 1px solid color-mix(in srgb, var(--openidea-danger) 55%, var(--openidea-border));
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--openidea-danger) 14%, var(--openidea-bg));
+    }
+    .confirm p { margin: 0 0 8px; }
+    .confirm .actions { padding: 0; }
     .menu {
       position: fixed;
       z-index: 5;
@@ -267,6 +284,9 @@
       <button id="sync-menu" type="button" aria-label="Sync options">▾</button>
     </div>
     <span class="spacer"></span>
+    <button id="submit-stack" class="icon" type="button" aria-label="Submit stack" title="Submit stack">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 11.2V3.4M5.2 6.1 8 3.3l2.8 2.8"/><path d="M3.2 13.2h9.6"/></svg>
+    </button>
     <button id="refresh" class="icon" type="button" aria-label="Refresh" title="Refresh">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.5"/><path d="M13.4 2.6V5.4H10.6"/></svg>
     </button>
@@ -311,6 +331,13 @@
     <div class="actions" id="checkout-actions" hidden>
       <button id="checkout" class="primary" type="button">Check out</button>
     </div>
+    <div id="discard-confirm" class="confirm" hidden>
+      <p>Discard all uncommitted changes? This cannot be undone.</p>
+      <div class="actions">
+        <button id="discard-cancel" type="button">Cancel</button>
+        <button id="discard-yes" class="danger" type="button">Discard</button>
+      </div>
+    </div>
   </section>
   <footer id="command" class="command">
     <span id="command-mark" class="mark"></span>
@@ -320,7 +347,7 @@
   <div id="hint" class="hint" hidden></div>
   <script>
     const $ = (id) => document.getElementById(id);
-    const state = { data: null, selected: null, branchFiles: {}, branchNote: {}, checked: {}, busy: false, drag: null, notice: null, command: null, commandOk: true, pendingCommand: null };
+    const state = { data: null, selected: null, branchFiles: {}, branchNote: {}, checked: {}, busy: false, drag: null, notice: null, command: null, commandOk: true, pendingCommand: null, confirmDiscard: false };
 
     const ICONS = {
       cloud: '<svg class="badge" width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M5.1 12.2h6a2.4 2.4 0 0 0 .2-4.8 3.3 3.3 0 0 0-6.3-.8 2.3 2.3 0 0 0 .1 5.6z"/></svg>',
@@ -382,7 +409,7 @@
       } else {
         banner.hidden = true;
       }
-      for (const id of ["sync", "sync-menu", "refresh", "more"]) $(id).disabled = state.busy;
+      for (const id of ["sync", "sync-menu", "submit-stack", "refresh", "more"]) $(id).disabled = state.busy;
       const stack = $("stack");
       stack.replaceChildren();
       if (!data) {
@@ -459,7 +486,7 @@
       const branch = message.branch ? " " + quote(message.branch) : "";
       switch (message.op) {
         case "sync": return "gt sync --force" + (message.delete ? " --delete-all" : "");
-        case "submit": return "gt submit" + branch;
+        case "submit": return "gt submit --stack" + (message.draft ? " --draft" : "");
         case "create": return "gt create" + (message.name && message.name.trim() ? " " + quote(message.name) : "") + " --all --message " + quote(message.message);
         case "modify": return "gt modify --all" + (message.commit ? " --commit --message " + quote(message.message) : "");
         case "checkout": return "gt checkout" + branch;
@@ -561,6 +588,7 @@
     }
 
     function select(name) {
+      state.confirmDiscard = false;
       state.selected = name;
       paint();
       if (name) send({ op: "info", branch: name });
@@ -575,10 +603,15 @@
       const files = work ? workFiles() : parseFileRows(state.branchFiles[state.selected] || []);
       $("sheet-title").textContent = work ? "UNCOMMITTED CHANGES" : state.selected;
       $("sheet-count").textContent = String(files.length);
+      if (!work) state.confirmDiscard = false;
+      const asking = work && state.confirmDiscard;
       $("work-tools").hidden = !work;
-      $("composer").hidden = !work;
-      $("actions").hidden = !work;
+      $("composer").hidden = !work || asking;
+      $("actions").hidden = !work || asking;
+      $("discard-confirm").hidden = !asking;
       $("checkout-actions").hidden = work;
+      $("discard-yes").disabled = state.busy;
+      $("discard-cancel").disabled = state.busy;
       const any = work && files.length > 0;
       if (work) rememberChecks(files);
       $("stage").disabled = state.busy || !any;
@@ -658,9 +691,25 @@
       }
       const dot = document.createElement("span");
       dot.className = "dot " + file.status;
-      row.append(dot, document.createTextNode(file.path));
+      const name = document.createElement("span");
+      name.className = "file-name";
+      name.textContent = file.path;
+      row.append(dot, name);
       row.title = checkable ? file.path : "Diff against the parent branch";
       row.onclick = () => send(checkable ? { op: "open", path: file.path } : { op: "open", path: file.path, branch: state.selected });
+      if (!checkable) {
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "icon file-open";
+        open.title = "Open file";
+        open.setAttribute("aria-label", "Open file");
+        open.innerHTML = ICONS.file;
+        open.onclick = (event) => {
+          event.stopPropagation();
+          send({ op: "open", path: file.path });
+        };
+        row.append(open);
+      }
       return row;
     }
 
@@ -724,6 +773,7 @@
       ]);
     };
     $("refresh").onclick = () => send({ op: "refresh" });
+    $("submit-stack").onclick = () => send({ op: "submit", confirmed: true, stack: true });
     $("settings").onclick = () => send({ op: "settings" });
     $("more").onclick = (event) => { event.stopPropagation(); openMenu($("more"), branchMenuItems()); };
     $("title").addEventListener("input", updateBranchActions);
@@ -739,7 +789,17 @@
     $("unstage").onclick = () => { if (!$("unstage").disabled) setAllChecks(false); };
     $("discard").onclick = () => {
       if ($("discard").disabled) return;
-      if (confirm("Discard all uncommitted changes? This cannot be undone.")) send({ op: "discard", confirmed: true });
+      state.confirmDiscard = true;
+      paintSheet();
+    };
+    $("discard-cancel").onclick = () => {
+      state.confirmDiscard = false;
+      paintSheet();
+    };
+    $("discard-yes").onclick = () => {
+      if ($("discard-yes").disabled) return;
+      state.confirmDiscard = false;
+      send({ op: "discard", confirmed: true });
     };
     $("checkout").onclick = () => {
       const branch = selectedBranch();

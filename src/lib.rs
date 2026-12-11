@@ -39,6 +39,8 @@ struct PageAction {
     onto: Option<String>,
     parent: Option<String>,
     commit: Option<bool>,
+    /// `Some` overrides the Submit stack setting. The toolbar always submits the whole stack.
+    stack: Option<bool>,
     /// Set by the stack view's Sync menu. `None` follows the Sync setting.
     delete: Option<bool>,
     /// Paths the uncommitted sheet included. `None` means stage everything.
@@ -206,7 +208,9 @@ fn command_args(
             Ok(gt::sync(delete_merged))
         }
         "submit" | "submit-update" => {
-            let stack = host::setting_bool("submitStack").unwrap_or(true);
+            let stack = form
+                .and_then(|form| form.stack)
+                .unwrap_or_else(|| host::setting_bool("submitStack").unwrap_or(true));
             let draft = host::setting_bool("submitDraft").unwrap_or(false);
             let update_only = id == "submit-update";
             let branch = target.filter(|name| current != Some(*name));
@@ -860,6 +864,7 @@ fn page_action(value: &Value) -> PageAction {
         onto: text("onto"),
         parent: text("parent"),
         commit: value.get("commit").and_then(Value::as_bool),
+        stack: value.get("stack").and_then(Value::as_bool),
         paths: value.get("paths").and_then(Value::as_array).map(|items| {
             items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect()
         }),

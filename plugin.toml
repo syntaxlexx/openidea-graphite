@@ -1,11 +1,11 @@
 id = "graphite.stacks"
 name = "Graphite"
-version = "0.2.8"
+version = "0.2.11"
 description = "Create, stack, and submit pull requests with the Graphite CLI."
 authors = ["SyntaxLexx"]
 homepage = "https://github.com/syntaxlexx/openidea-graphite"
 license = "MIT"
-change-notes = "0.2.8 — Open a committed file as a diff against its parent branch."
+change-notes = "0.2.11 — Confirm before discarding uncommitted changes."
 categories = ["vcs"]
 icon = "icon.svg"
 engines.openidea = "^1.21"
