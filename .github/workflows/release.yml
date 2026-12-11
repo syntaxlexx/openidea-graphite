@@ -1,9 +1,9 @@
-# Publishes graphite.stacks-<version>.oiplugin when a version tag is pushed.
+# Publishes syntaxlexx.graphite-stacks-<version>.oiplugin when a version tag is pushed.
 # The tag must match plugin.toml (v0.2.1 for version 0.2.1).
 #
 # Optional repository secret PLUGIN_SIGNING_KEY: the publisher key from
-# `openidea-plugin keygen`. The plugin id is graphite.stacks, so the
-# publisher id is graphite. Without the secret the release is unsigned.
+# `openidea-plugin keygen`. The plugin id is syntaxlexx.graphite-stacks, so the
+# publisher id is syntaxlexx. Without the secret the release is unsigned.
 
 name: Release
 
@@ -67,14 +67,14 @@ jobs:
             key="$RUNNER_TEMP/graphite.key"
             (umask 077 && printf '%s' "$SIGNING_KEY" > "$key")
             trap 'rm -f "$key"' EXIT
-            "$TOOL" pack . --key "$key" --publisher graphite
+            "$TOOL" pack . --key "$key" --publisher syntaxlexx
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::PLUGIN_SIGNING_KEY is unset; the package is unsigned"
             "$TOOL" pack .
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
-          sha256sum graphite.stacks-*.oiplugin | tee package.sha256
+          sha256sum syntaxlexx.graphite-stacks-*.oiplugin | tee package.sha256
 
       - name: Publish the GitHub release
         env:
@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          package="graphite.stacks-${version}.oiplugin"
+          package="syntaxlexx.graphite-stacks-${version}.oiplugin"
           digest="$(cut -d' ' -f1 package.sha256)"
           notes="$RUNNER_TEMP/notes.md"
           {
@@ -93,7 +93,7 @@ jobs:
             echo "SHA-256: \`${digest}\`"
             echo
             if [ "$SIGNED" = "true" ]; then
-              echo "Signed by publisher \`graphite\`."
+              echo "Signed by publisher \`syntaxlexx\`."
             else
               echo "Unsigned. The install page warns, and the community marketplace accepts only a signed package."
             fi
