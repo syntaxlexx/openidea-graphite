@@ -19,6 +19,12 @@
       "description": "Passes --draft to gt submit.",
       "default": false
     },
+    "submitOpenPr": {
+      "type": "boolean",
+      "title": "Open the pull request after submit",
+      "description": "When enabled, gt submit --view opens the pull request after it is created or updated. When disabled, gt submit --no-view leaves the browser closed.",
+      "default": false
+    },
     "sidebar": {
       "type": "string",
       "title": "Sidebar",

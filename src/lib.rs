@@ -155,6 +155,16 @@ impl Graphite {
                 stage_selected(&project, paths)?;
             }
         }
+        if id == "pop" {
+            let name = target.as_deref().or(current.as_deref());
+            if let (Some(name), Some(stack)) = (name, self.stack.as_ref()) {
+                let trunk = stack.get(name).is_some_and(|branch| branch.trunk);
+                let has_children = stack.branches.iter().any(|branch| branch.parent.as_deref() == Some(name));
+                if trunk || has_children {
+                    return Err(Error::Failed("Only the top branch can be undone.".into()));
+                }
+            }
+        }
         let args = command_args(id, &project, target.as_deref(), current.as_deref(), form)?;
         if id == "modify" && current.as_deref().is_some_and(|name| self.stack.as_ref().and_then(|stack| stack.get(name)).is_some_and(|branch| branch.trunk)) {
             return Err(Error::Failed("Modify applies to a branch stacked on trunk, not the trunk branch itself.".into()));
@@ -212,6 +222,7 @@ fn command_args(
                 .and_then(|form| form.stack)
                 .unwrap_or_else(|| host::setting_bool("submitStack").unwrap_or(true));
             let draft = host::setting_bool("submitDraft").unwrap_or(false);
+            let open_pr = host::setting_bool("submitOpenPr").unwrap_or(false);
             let update_only = id == "submit-update";
             let branch = target.filter(|name| current != Some(*name));
             accept(
@@ -219,7 +230,7 @@ fn command_args(
                 "Submit pull requests?",
                 "gt submit force-pushes with lease and creates or updates a pull request for each branch.",
             )?;
-            gt::submit(branch, stack, draft, update_only).map_err(invalid)
+            gt::submit(branch, stack, draft, update_only, open_pr).map_err(invalid)
         }
         "create" => {
             let (message, name, onto) = if let Some(form) = form {
@@ -298,7 +309,14 @@ fn command_args(
             Ok(gt::argv("fold", &[]))
         }
         "pop" => {
-            accept(form, "Pop the current branch?", "gt pop deletes the current branch and leaves its changes in the working tree.")?;
+            accept(
+                form,
+                "Undo this branch?",
+                "gt pop deletes the branch and leaves its changes as uncommitted files. A later undo removes the new top branch the same way.",
+            )?;
+            if let Some(name) = target.filter(|name| current != Some(*name)) {
+                run(project, "Graphite: checkout", &gt::checkout(name).map_err(invalid)?)?;
+            }
             Ok(gt::argv("pop", &[]))
         }
         "squash" => {
@@ -547,6 +565,7 @@ impl Graphite {
                 "error": self.load_error,
                 "status": status,
                 "modifyCommit": host::setting_string("modifyBehavior").as_deref() == Some("commit"),
+                "openPr": host::setting_bool("submitOpenPr").unwrap_or(false),
                 "branches": branches.unwrap_or_default(),
             }),
         );

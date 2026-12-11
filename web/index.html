@@ -486,7 +486,9 @@
       const branch = message.branch ? " " + quote(message.branch) : "";
       switch (message.op) {
         case "sync": return "gt sync --force" + (message.delete ? " --delete-all" : "");
-        case "submit": return "gt submit --stack" + (message.draft ? " --draft" : "");
+        case "submit": return "gt submit --stack" + (message.draft ? " --draft" : "") + ((state.data && state.data.openPr) ? " --view" : " --no-view");
+        case "undo": return "gt undo --force";
+        case "pop": return "gt pop";
         case "create": return "gt create" + (message.name && message.name.trim() ? " " + quote(message.name) : "") + " --all --message " + quote(message.message);
         case "modify": return "gt modify --all" + (message.commit ? " --commit --message " + quote(message.message) : "");
         case "checkout": return "gt checkout" + branch;
@@ -547,6 +549,13 @@
       if (!branch.trunk) el.draggable = true;
       el.onclick = () => select(branch.name);
       el.ondblclick = () => { if (!branch.trunk && !branch.current) send({ op: "checkout", branch: branch.name, confirmed: true }); };
+      el.oncontextmenu = (event) => {
+        event.preventDefault();
+        if (state.busy || branch.name !== topBranchName()) return;
+        openMenuAt(event.clientX, event.clientY, [
+          { label: "Undo branch", run: () => send({ op: "pop", branch: branch.name, confirmed: true }) }
+        ]);
+      };
       el.ondragstart = (event) => {
         if (branch.trunk) { event.preventDefault(); return; }
         state.drag = branch.name;
@@ -723,7 +732,18 @@
       send({ op: "modify", confirmed: true, commit: false, paths: chosenFiles().map((file) => file.path) });
     }
 
+    function topBranchName() {
+      const list = branches();
+      const tip = list.find((branch) => !branch.trunk && !list.some((other) => other.parent === branch.name));
+      return tip ? tip.name : null;
+    }
+
     function openMenu(anchor, items) {
+      const rect = anchor.getBoundingClientRect();
+      openMenuAt(rect.left, rect.bottom + 4, items);
+    }
+
+    function openMenuAt(x, y, items) {
       const menu = $("menu");
       menu.replaceChildren();
       for (const item of items) {
@@ -735,12 +755,14 @@
         menu.append(button);
       }
       menu.hidden = false;
-      const rect = anchor.getBoundingClientRect();
       const width = menu.offsetWidth;
-      let left = rect.left;
+      const height = menu.offsetHeight;
+      let left = x;
+      let top = y;
       if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
+      if (top + height > window.innerHeight - 8) top = Math.max(8, y - height);
       menu.style.left = left + "px";
-      menu.style.top = (rect.bottom + 4) + "px";
+      menu.style.top = top + "px";
     }
 
     function closeMenu() { $("menu").hidden = true; }

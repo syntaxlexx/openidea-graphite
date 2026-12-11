@@ -30,7 +30,7 @@ pub fn argv(command: &str, rest: &[&str]) -> Vec<String> {
     args
 }
 
-pub fn submit(branch: Option<&str>, stack: bool, draft: bool, update_only: bool) -> Result<Vec<String>, String> {
+pub fn submit(branch: Option<&str>, stack: bool, draft: bool, update_only: bool, open_pr: bool) -> Result<Vec<String>, String> {
     let mut rest = Vec::new();
     if let Some(branch) = branch {
         check_branch_name(branch)?;
@@ -49,6 +49,7 @@ pub fn submit(branch: Option<&str>, stack: bool, draft: bool, update_only: bool)
     if update_only {
         rest.push("--update-only");
     }
+    rest.push(if open_pr { "--view" } else { "--no-view" });
     Ok(argv("submit", &rest))
 }
 
@@ -145,7 +146,7 @@ mod tests {
 
     #[test]
     fn submit_matches_the_cli_workflow() {
-        let args = submit(Some("feat/login"), true, true, false).unwrap();
+        let args = submit(Some("feat/login"), true, true, false, true).unwrap();
         assert_eq!(
             args,
             [
@@ -155,15 +156,17 @@ mod tests {
                 "feat/login",
                 "--stack",
                 "--no-edit",
-                "--draft"
+                "--draft",
+                "--view"
             ]
         );
     }
 
     #[test]
     fn update_only_skips_new_pull_requests() {
-        let args = submit(None, true, false, true).unwrap();
+        let args = submit(None, true, false, true, false).unwrap();
         assert!(args.iter().any(|a| a == "--update-only"));
+        assert!(args.iter().any(|a| a == "--no-view"));
         assert!(!args.iter().any(|a| a == "--no-stack"));
         assert!(args.windows(2).any(|w| w[0] == "--no-interactive" && w[1] == "submit"));
     }
