@@ -488,7 +488,7 @@
         case "sync": return "gt sync --force" + (message.delete ? " --delete-all" : "");
         case "submit": return "gt submit --stack" + (message.draft ? " --draft" : "") + ((state.data && state.data.openPr) ? " --view" : " --no-view");
         case "undo": return "gt undo --force";
-        case "pop": return "gt pop";
+        case "pop": return "gt pop && git add";
         case "create": return "gt create" + (message.name && message.name.trim() ? " " + quote(message.name) : "") + " --all --message " + quote(message.message);
         case "modify": return "gt modify --all" + (message.commit ? " --commit --message " + quote(message.message) : "");
         case "checkout": return "gt checkout" + branch;
@@ -553,7 +553,11 @@
         event.preventDefault();
         if (state.busy || branch.name !== topBranchName()) return;
         openMenuAt(event.clientX, event.clientY, [
-          { label: "Undo branch", run: () => send({ op: "pop", branch: branch.name, confirmed: true }) }
+          {
+            label: "Delete branch & stage files",
+            disabled: !!branch.pr,
+            run: () => send({ op: "pop", branch: branch.name, confirmed: true })
+          }
         ]);
       };
       el.ondragstart = (event) => {

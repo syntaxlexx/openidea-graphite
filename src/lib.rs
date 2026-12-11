@@ -155,13 +155,25 @@ impl Graphite {
                 stage_selected(&project, paths)?;
             }
         }
+        let mut pop_paths = None;
         if id == "pop" {
+            if self.stack.is_none() {
+                self.ensure_loaded(&project);
+            }
             let name = target.as_deref().or(current.as_deref());
             if let (Some(name), Some(stack)) = (name, self.stack.as_ref()) {
-                let trunk = stack.get(name).is_some_and(|branch| branch.trunk);
+                let branch = stack.get(name);
+                let trunk = branch.is_some_and(|branch| branch.trunk);
+                let submitted = branch.is_some_and(|branch| branch.pr.is_some());
                 let has_children = stack.branches.iter().any(|branch| branch.parent.as_deref() == Some(name));
+                if submitted {
+                    return Err(Error::Failed("This branch is submitted, so it stays in the stack.".into()));
+                }
                 if trunk || has_children {
-                    return Err(Error::Failed("Only the top branch can be undone.".into()));
+                    return Err(Error::Failed("Only the top unsubmitted branch can be deleted.".into()));
+                }
+                if let Some(branch) = branch.cloned() {
+                    pop_paths = Some(branch_change_paths(&project, &branch, name));
                 }
             }
         }
@@ -173,6 +185,15 @@ impl Graphite {
         self.last_ok = false;
         let title = format!("Graphite: {id}");
         run(&project, &title, &args)?;
+        if id == "pop" {
+            if let Some(paths) = pop_paths.filter(|paths| !paths.is_empty()) {
+                if let Err(error) = git_add(&project, &paths) {
+                    self.invalidate(ctx);
+                    return Err(error);
+                }
+                self.last_command = Some(format!("{} && git add", gt::display(&args)));
+            }
+        }
         self.last_ok = true;
         if matches!(id, "sync" | "submit" | "submit-update" | "restack" | "get") {
             host::notify(NotificationLevel::Info, "Graphite", &format!("{id} finished"));
@@ -311,8 +332,8 @@ fn command_args(
         "pop" => {
             accept(
                 form,
-                "Undo this branch?",
-                "gt pop deletes the branch and leaves its changes as uncommitted files. A later undo removes the new top branch the same way.",
+                "Delete this branch?",
+                "gt pop deletes an unsubmitted branch and stages its files as uncommitted changes.",
             )?;
             if let Some(name) = target.filter(|name| current != Some(*name)) {
                 run(project, "Graphite: checkout", &gt::checkout(name).map_err(invalid)?)?;
@@ -729,6 +750,27 @@ fn explain_failure(out: &ProcessOutput) -> String {
         return format!("{summary}\n\nRun Graphite: Initialize and choose the trunk branch.");
     }
     summary
+}
+
+fn branch_change_paths(project: &Project, meta: &model::Branch, branch: &str) -> Vec<String> {
+    branch_files(project, meta, branch)
+        .0
+        .into_iter()
+        .filter_map(|row| {
+            let path = row.split_once('\t').map(|(_, path)| path).unwrap_or(row.as_str());
+            is_project_path(path).then(|| path.to_owned())
+        })
+        .collect()
+}
+
+fn git_add(project: &Project, paths: &[String]) -> Result<(), Error> {
+    let mut add = vec!["add".to_string(), "--".to_string()];
+    add.extend(paths.iter().cloned());
+    let out = project.run_process("git", &add, None)?;
+    if out.status != Some(0) {
+        return Err(Error::Failed(gt::summarize(&out.stdout, &out.stderr)));
+    }
+    Ok(())
 }
 
 fn branch_files(project: &Project, meta: &model::Branch, branch: &str) -> (Vec<String>, Option<String>) {
