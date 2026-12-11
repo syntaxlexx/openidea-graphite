@@ -1,28 +1,38 @@
 id = "graphite.stacks"
 name = "Graphite"
-version = "0.1.0"
+version = "0.2.1"
 description = "Create, stack, and submit pull requests with the Graphite CLI."
 authors = ["SyntaxLexx"]
 homepage = "https://github.com/syntaxlexx/openidea-graphite"
 license = "MIT"
-change-notes = "0.1.0 — Stack view and the Graphite CLI workflow: create, modify, submit, sync, and restack."
+change-notes = "0.2.1 — Ask for the events permission the stack view needs."
 categories = ["vcs"]
 icon = "icon.svg"
 engines.openidea = "^1.21"
 wasm = "dist/plugin.wasm"
+activation = ["on-startup-finished", "on-event:settings-changed"]
 
 [capabilities]
-required = ["project.read", "vcs.read", "process:gt"]
+required = ["project.read", "vcs.read", "process:gt", "events"]
 
 [contributes.settings]
 schema = "settings.schema.json"
 
 [[contributes.views]]
-id = "stack"
+id = "stack-right"
 title = "Graphite"
 icon = "icon.svg"
 location = "right"
-detail = true
+web = "web/index.html"
+when = "plugin.graphite.stacks.side != 'left'"
+
+[[contributes.views]]
+id = "stack-left"
+title = "Graphite"
+icon = "icon.svg"
+location = "left"
+web = "web/index.html"
+when = "plugin.graphite.stacks.side == 'left'"
 
 [[contributes.statusBar]]
 id = "branch"
@@ -241,87 +251,3 @@ command = "track"
 [[contributes.menus]]
 menu = "git.branch.context"
 command = "pr"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "checkout"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "submit"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "restack"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "modify"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "move"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "fold"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "delete"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "freeze"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "unfreeze"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "pr"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "track"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "untrack"
-when = "viewItemKind == branch"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "create"
-when = "viewItemKind == uncommitted"
-
-[[contributes.menus]]
-menu = "viewItem.context"
-view = "stack"
-command = "modify"
-when = "viewItemKind == uncommitted"

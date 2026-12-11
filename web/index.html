@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Graphite</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--openidea-bg);
+      color: var(--openidea-fg);
+      font-family: var(--openidea-font-ui, system-ui, sans-serif);
+      font-size: var(--openidea-font-size, 13px);
+    }
+    header, .toolbar, .panel, .card, input, button { font: inherit; }
+    header {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 10px 12px 0;
+    }
+    header strong { color: var(--openidea-fg-strong); font-size: 14px; }
+    header span, .muted { color: var(--openidea-fg-muted); }
+    .toolbar, .form, .actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+    button, .chip {
+      border: 1px solid var(--openidea-border);
+      background: var(--openidea-bg-elevated);
+      color: var(--openidea-fg);
+      border-radius: 6px;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+    button.primary { background: var(--openidea-accent); color: var(--openidea-fg-on-accent); border-color: transparent; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .banner {
+      margin: 0 12px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--openidea-danger) 16%, transparent);
+      color: var(--openidea-fg);
+      white-space: pre-wrap;
+    }
+    main { display: flex; min-height: 0; flex: 1; }
+    .stack, .inspector { overflow: auto; padding: 4px 12px 16px; }
+    .stack { flex: 1.2; }
+    .inspector {
+      flex: 0.9;
+      border-left: 1px solid var(--openidea-border);
+      min-width: 180px;
+    }
+    .card {
+      position: relative;
+      margin: 0 0 8px 18px;
+      padding: 8px 10px;
+      border: 1px solid var(--openidea-border);
+      border-radius: 8px;
+      background: var(--openidea-bg-elevated);
+      cursor: pointer;
+    }
+    .card::before {
+      content: "";
+      position: absolute;
+      left: -14px;
+      top: -8px;
+      bottom: -8px;
+      width: 2px;
+      background: var(--openidea-border);
+    }
+    .card:first-child::before { top: 14px; }
+    .card:last-child::before { bottom: 14px; }
+    .card::after {
+      content: "";
+      position: absolute;
+      left: -17px;
+      top: 14px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--openidea-fg-muted);
+    }
+    .card.current { border-color: var(--openidea-accent); box-shadow: inset 3px 0 0 var(--openidea-accent); }
+    .card.current::after { background: var(--openidea-accent); }
+    .card.warn { border-color: var(--openidea-warning); }
+    .card.selected { background: var(--openidea-bg-selected); }
+    .name { font-weight: 600; word-break: break-all; }
+    .meta { margin-top: 4px; color: var(--openidea-fg-muted); }
+    .pr { color: var(--openidea-link); }
+    input {
+      width: 100%;
+      margin-top: 4px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--openidea-border);
+      background: var(--openidea-bg-input);
+      color: var(--openidea-fg);
+    }
+    pre {
+      margin: 8px 0 0;
+      white-space: pre-wrap;
+      font-family: var(--openidea-font-mono, ui-monospace, monospace);
+      font-size: 12px;
+    }
+    label { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Graphite</strong>
+    <span id="status">Loading the stack…</span>
+  </header>
+  <div class="toolbar">
+    <button id="refresh" type="button">Refresh</button>
+    <button id="sync" type="button">Sync</button>
+    <button id="submit" class="primary" type="button">Submit</button>
+    <button id="create" type="button">Create</button>
+    <button id="modify" type="button">Modify</button>
+    <button id="restack" type="button">Restack</button>
+  </div>
+  <div id="banner" class="banner" hidden></div>
+  <form id="composer" class="form" hidden>
+    <input id="message" placeholder="Commit message" />
+    <input id="extra" placeholder="" />
+    <label id="commit-row"><input id="commit" type="checkbox" /> New commit</label>
+    <button id="apply" class="primary" type="button">Apply</button>
+    <button id="cancel" type="button">Cancel</button>
+  </form>
+  <main>
+    <section class="stack" id="stack"></section>
+    <section class="inspector">
+      <div class="muted" id="inspect-title">Select a branch</div>
+      <div class="actions" id="inspect-actions" hidden>
+        <button id="checkout" type="button">Checkout</button>
+        <button id="pr" type="button">Open PR</button>
+        <button id="move" type="button">Move</button>
+        <button id="delete" type="button">Delete</button>
+      </div>
+      <pre id="info"></pre>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const state = { data: null, selected: null, mode: null, busy: false };
+
+    function send(message) {
+      if (!window.openidea) return;
+      state.busy = true;
+      paint();
+      openidea.postMessage(JSON.stringify(message));
+    }
+
+    function paint() {
+      const data = state.data;
+      $("status").textContent = data ? (data.status || data.side || "") : "Waiting for the IDE…";
+      const banner = $("banner");
+      if (data && data.error) {
+        banner.hidden = false;
+        banner.textContent = data.error;
+      } else {
+        banner.hidden = true;
+      }
+      for (const id of ["refresh", "sync", "submit", "create", "modify", "restack", "apply", "checkout", "pr", "move", "delete"]) {
+        $(id).disabled = state.busy;
+      }
+      const stack = $("stack");
+      stack.replaceChildren();
+      if (!data) return;
+      if (data.changedFiles > 0) stack.append(card({ name: "Uncommitted changes", detail: data.changedFiles + (data.changedFiles === 1 ? " file" : " files"), key: null, dirty: true }));
+      for (const branch of data.branches || []) stack.append(card(branch));
+      const selected = (data.branches || []).find((branch) => branch.name === state.selected);
+      $("inspect-title").textContent = selected ? selected.name : (data.changedFiles ? "Uncommitted changes" : "Select a branch");
+      $("inspect-actions").hidden = !selected;
+      if (!selected && data.files && data.files.length) $("info").textContent = data.files.join("\n");
+    }
+
+    function card(branch) {
+      const el = document.createElement("article");
+      el.className = "card" + (branch.current ? " current" : "") + (branch.needsRestack ? " warn" : "") + (branch.name === state.selected ? " selected" : "");
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = branch.name;
+      el.append(name);
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const bits = [];
+      if (branch.detail) bits.push(branch.detail);
+      if (branch.trunk) bits.push("trunk");
+      if (branch.current) bits.push("current");
+      if (branch.needsRestack) bits.push("needs restack");
+      if (branch.frozen) bits.push("frozen");
+      if (branch.parent) bits.push("onto " + branch.parent);
+      meta.textContent = bits.join(" · ");
+      if (branch.pr) {
+        const pr = document.createElement("span");
+        pr.className = "pr";
+        pr.textContent = (bits.length ? " · " : "") + "#" + branch.pr;
+        meta.append(pr);
+      }
+      el.append(meta);
+      el.onclick = () => {
+        if (!branch.key && branch.dirty) return;
+        state.selected = branch.name;
+        paint();
+        send({ op: "info", branch: branch.name });
+      };
+      el.ondblclick = () => {
+        if (branch.dirty) return;
+        send({ op: "checkout", branch: branch.name, confirmed: true });
+      };
+      return el;
+    }
+
+    function showForm(mode) {
+      state.mode = mode;
+      $("composer").hidden = false;
+      $("message").value = "";
+      $("extra").value = "";
+      $("message").hidden = mode === "move";
+      $("extra").hidden = mode === "modify";
+      $("commit-row").hidden = mode !== "modify";
+      $("commit").checked = !!(state.data && state.data.modifyCommit);
+      if (mode === "create") {
+        $("message").placeholder = "Commit message";
+        $("extra").placeholder = "Branch name (optional)";
+      } else if (mode === "modify") {
+        $("message").placeholder = "Commit message (for a new commit)";
+      } else {
+        $("extra").placeholder = "New parent branch";
+      }
+    }
+
+    $("refresh").onclick = () => send({ op: "refresh" });
+    $("sync").onclick = () => {
+      if (confirm("Sync trunk, restack clean branches, and clean up merged branches?")) send({ op: "sync", confirmed: true });
+    };
+    $("submit").onclick = () => {
+      if (confirm("Submit this stack? gt will update the pull requests.")) send({ op: "submit", confirmed: true, branch: state.selected || undefined });
+    };
+    $("restack").onclick = () => send({ op: "restack", confirmed: true });
+    $("create").onclick = () => showForm("create");
+    $("modify").onclick = () => showForm("modify");
+    $("cancel").onclick = () => { $("composer").hidden = true; state.mode = null; };
+    $("apply").onclick = () => {
+      const mode = state.mode;
+      if (mode === "create") send({ op: "create", confirmed: true, message: $("message").value, name: $("extra").value, onto: state.selected || undefined });
+      if (mode === "modify") send({ op: "modify", confirmed: true, message: $("message").value, commit: $("commit").checked, branch: state.selected || undefined });
+      if (mode === "move") send({ op: "move", confirmed: true, onto: $("extra").value, branch: state.selected });
+      $("composer").hidden = true;
+      state.mode = null;
+    };
+    $("checkout").onclick = () => send({ op: "checkout", branch: state.selected, confirmed: true });
+    $("pr").onclick = () => send({ op: "pr", branch: state.selected, confirmed: true });
+    $("move").onclick = () => showForm("move");
+    $("delete").onclick = () => {
+      if (state.selected && confirm("Delete " + state.selected + " locally? The pull request stays open.")) {
+        send({ op: "delete", branch: state.selected, confirmed: true });
+      }
+    };
+
+    function onPluginMessage(text) {
+      let message;
+      try { message = JSON.parse(text); } catch { return; }
+      state.busy = false;
+      if (message.type === "info") {
+        $("info").textContent = message.text || "";
+        return;
+      }
+      if (message.type === "error") {
+        $("banner").hidden = false;
+        $("banner").textContent = message.message || "gt failed";
+      }
+      if (message.type === "state") {
+        state.data = message;
+        if (message.operation) $("status").textContent = message.status + " · " + message.operation;
+        paint();
+      }
+    }
+
+    if (window.openidea) {
+      openidea.onMessage(onPluginMessage);
+      send({ op: "ready" });
+    } else {
+      $("status").textContent = "Open this panel inside OpenIDEA.";
+    }
+  </script>
+</body>
+</html>

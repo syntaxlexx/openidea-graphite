@@ -19,6 +19,13 @@
       "description": "Passes --draft to gt submit.",
       "default": false
     },
+    "sidebar": {
+      "type": "string",
+      "title": "Sidebar",
+      "description": "Which tool-window stripe shows the Graphite stack. Left is the left mini-panel; right is the right one.",
+      "enum": ["left", "right"],
+      "default": "right"
+    },
     "syncDeleteMerged": {
       "type": "boolean",
       "title": "Delete merged branches on sync",
