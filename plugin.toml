@@ -1,0 +1,327 @@
+id = "graphite.stacks"
+name = "Graphite"
+version = "0.1.0"
+description = "Create, stack, and submit pull requests with the Graphite CLI."
+authors = ["SyntaxLexx"]
+homepage = "https://github.com/syntaxlexx/openidea-graphite"
+license = "MIT"
+change-notes = "0.1.0 — Stack view and the Graphite CLI workflow: create, modify, submit, sync, and restack."
+categories = ["vcs"]
+icon = "icon.svg"
+engines.openidea = "^1.21"
+wasm = "dist/plugin.wasm"
+
+[capabilities]
+required = ["project.read", "vcs.read", "process:gt"]
+
+[contributes.settings]
+schema = "settings.schema.json"
+
+[[contributes.views]]
+id = "stack"
+title = "Graphite"
+icon = "icon.svg"
+location = "right"
+detail = true
+
+[[contributes.statusBar]]
+id = "branch"
+text = "Graphite"
+icon = "branch"
+tooltip = "Open the Graphite stack"
+command = "show"
+align = "right"
+
+[[contributes.commands]]
+id = "show"
+title = "Graphite: Open Stack"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "refresh"
+title = "Graphite: Refresh Stack"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "sync"
+title = "Graphite: Sync"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "submit"
+title = "Graphite: Submit"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "submit-update"
+title = "Graphite: Submit Updates Only"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "create"
+title = "Graphite: Create Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "modify"
+title = "Graphite: Modify Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "checkout"
+title = "Graphite: Checkout Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "up"
+title = "Graphite: Up"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "down"
+title = "Graphite: Down"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "top"
+title = "Graphite: Top"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "bottom"
+title = "Graphite: Bottom"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "restack"
+title = "Graphite: Restack"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "move"
+title = "Graphite: Move Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "fold"
+title = "Graphite: Fold into Parent"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "pop"
+title = "Graphite: Pop Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "squash"
+title = "Graphite: Squash Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "absorb"
+title = "Graphite: Absorb"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "split"
+title = "Graphite: Split Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "reorder"
+title = "Graphite: Reorder Stack"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "undo"
+title = "Graphite: Undo"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "track"
+title = "Graphite: Track Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "untrack"
+title = "Graphite: Untrack Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "get"
+title = "Graphite: Get Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "freeze"
+title = "Graphite: Freeze Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "unfreeze"
+title = "Graphite: Unfreeze Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "delete"
+title = "Graphite: Delete Branch"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "pr"
+title = "Graphite: Open Pull Request"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "dash"
+title = "Graphite: Open Dashboard"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "log"
+title = "Graphite: Show Log"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "continue"
+title = "Graphite: Continue"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "abort"
+title = "Graphite: Abort"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "init"
+title = "Graphite: Initialize"
+category = "Graphite"
+
+[[contributes.commands]]
+id = "auth"
+title = "Graphite: Authenticate"
+category = "Graphite"
+
+[[contributes.menus]]
+menu = "tools"
+command = "show"
+
+[[contributes.menus]]
+menu = "tools"
+command = "sync"
+
+[[contributes.menus]]
+menu = "tools"
+command = "submit"
+
+[[contributes.menus]]
+menu = "tools"
+command = "create"
+
+[[contributes.menus]]
+menu = "git.branches.popup"
+command = "show"
+
+[[contributes.menus]]
+menu = "git.branches.popup"
+command = "sync"
+
+[[contributes.menus]]
+menu = "git.branch.context"
+command = "checkout"
+
+[[contributes.menus]]
+menu = "git.branch.context"
+command = "submit"
+
+[[contributes.menus]]
+menu = "git.branch.context"
+command = "track"
+
+[[contributes.menus]]
+menu = "git.branch.context"
+command = "pr"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "checkout"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "submit"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "restack"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "modify"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "move"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "fold"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "delete"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "freeze"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "unfreeze"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "pr"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "track"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "untrack"
+when = "viewItemKind == branch"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "create"
+when = "viewItemKind == uncommitted"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "stack"
+command = "modify"
+when = "viewItemKind == uncommitted"

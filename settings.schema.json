@@ -1,0 +1,29 @@
+{
+  "properties": {
+    "modifyBehavior": {
+      "type": "string",
+      "title": "Modify behavior",
+      "description": "How Graphite: Modify updates the checked-out branch. Amend matches gt modify; Commit matches gt modify --commit.",
+      "enum": ["amend", "commit"],
+      "default": "amend"
+    },
+    "submitStack": {
+      "type": "boolean",
+      "title": "Submit the whole stack",
+      "description": "When enabled, submit includes descendants (gt submit --stack). Otherwise only the current branch and its ancestors are submitted.",
+      "default": true
+    },
+    "submitDraft": {
+      "type": "boolean",
+      "title": "Open new pull requests as drafts",
+      "description": "Passes --draft to gt submit.",
+      "default": false
+    },
+    "syncDeleteMerged": {
+      "type": "boolean",
+      "title": "Delete merged branches on sync",
+      "description": "Passes --delete-all to gt sync so merged and closed branches are removed without a second prompt.",
+      "default": false
+    }
+  }
+}
