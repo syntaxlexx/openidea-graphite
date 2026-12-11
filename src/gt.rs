@@ -5,6 +5,23 @@ use crate::model::check_branch_name;
 pub const PROGRAM: &str = "gt";
 
 /// Global flags plus a subcommand. `--no-interactive` skips prompts the IDE cannot answer.
+/// The command as the status line shows it. `--no-interactive` is omitted; it is on every call.
+pub fn display(args: &[String]) -> String {
+    let mut parts = vec!["gt".to_string()];
+    for arg in args.iter().filter(|arg| arg.as_str() != "--no-interactive") {
+        parts.push(quote(arg));
+    }
+    parts.join(" ")
+}
+
+fn quote(arg: &str) -> String {
+    if arg.is_empty() || arg.chars().any(|c| c.is_whitespace() || matches!(c, '"' | '\\')) {
+        format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        arg.to_string()
+    }
+}
+
 pub fn argv(command: &str, rest: &[&str]) -> Vec<String> {
     let mut args = Vec::with_capacity(rest.len() + 2);
     args.push("--no-interactive".into());
@@ -35,7 +52,7 @@ pub fn submit(branch: Option<&str>, stack: bool, draft: bool, update_only: bool)
     Ok(argv("submit", &rest))
 }
 
-pub fn create(name: Option<&str>, message: &str, onto: Option<&str>) -> Result<Vec<String>, String> {
+pub fn create(name: Option<&str>, message: &str, onto: Option<&str>, all: bool) -> Result<Vec<String>, String> {
     if message.trim().is_empty() {
         return Err("a commit message is required".into());
     }
@@ -44,7 +61,10 @@ pub fn create(name: Option<&str>, message: &str, onto: Option<&str>) -> Result<V
         check_branch_name(name)?;
         rest.push(name);
     }
-    rest.extend(["--all", "--message", message]);
+    if all {
+        rest.push("--all");
+    }
+    rest.extend(["--message", message]);
     if let Some(onto) = onto {
         check_branch_name(onto)?;
         rest.extend(["--onto", onto]);
@@ -52,8 +72,11 @@ pub fn create(name: Option<&str>, message: &str, onto: Option<&str>) -> Result<V
     Ok(argv("create", &rest))
 }
 
-pub fn modify(message: Option<&str>, into: Option<&str>, commit: bool) -> Result<Vec<String>, String> {
-    let mut rest = vec!["--all"];
+pub fn modify(message: Option<&str>, into: Option<&str>, commit: bool, all: bool) -> Result<Vec<String>, String> {
+    let mut rest = Vec::new();
+    if all {
+        rest.push("--all");
+    }
     if commit {
         rest.push("--commit");
         let message = message.unwrap_or("");
@@ -106,15 +129,6 @@ pub fn move_onto(source: &str, onto: &str) -> Result<Vec<String>, String> {
     Ok(argv("move", &["--source", source, "--onto", onto]))
 }
 
-pub fn info(branch: &str, stat: bool) -> Result<Vec<String>, String> {
-    check_branch_name(branch)?;
-    if stat {
-        Ok(argv("info", &[branch, "--stat"]))
-    } else {
-        Ok(argv("info", &[branch]))
-    }
-}
-
 /// Last useful lines of a failed `gt` run, for a notification.
 pub fn summarize(stdout: &str, stderr: &str) -> String {
     let text = if stderr.trim().is_empty() { stdout } else { stderr };
@@ -156,7 +170,7 @@ mod tests {
 
     #[test]
     fn create_can_stack_onto_another_branch() {
-        let args = create(Some("feat/next"), "add login", Some("feat/base")).unwrap();
+        let args = create(Some("feat/next"), "add login", Some("feat/base"), true).unwrap();
         assert_eq!(
             args,
             ["--no-interactive", "create", "feat/next", "--all", "--message", "add login", "--onto", "feat/base"]
@@ -164,9 +178,16 @@ mod tests {
     }
 
     #[test]
+    fn display_drops_the_interactive_flag_and_quotes_messages() {
+        let args = create(None, "updated composer dependencies", None, true).unwrap();
+        assert_eq!(display(&args), "gt create --all --message \"updated composer dependencies\"");
+        assert_eq!(display(&["--no-interactive".into(), "add".into(), "--all".into()]), "gt add --all");
+    }
+
+    #[test]
     fn modify_commit_needs_a_message() {
-        assert!(modify(Some("  "), None, true).is_err());
-        let args = modify(None, None, false).unwrap();
+        assert!(modify(Some("  "), None, true, true).is_err());
+        let args = modify(None, None, false, true).unwrap();
         assert_eq!(args, ["--no-interactive", "modify", "--all"]);
     }
 }

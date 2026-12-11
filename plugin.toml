@@ -1,11 +1,11 @@
 id = "graphite.stacks"
 name = "Graphite"
-version = "0.2.1"
+version = "0.2.8"
 description = "Create, stack, and submit pull requests with the Graphite CLI."
 authors = ["SyntaxLexx"]
 homepage = "https://github.com/syntaxlexx/openidea-graphite"
 license = "MIT"
-change-notes = "0.2.1 — Ask for the events permission the stack view needs."
+change-notes = "0.2.8 — Open a committed file as a diff against its parent branch."
 categories = ["vcs"]
 icon = "icon.svg"
 engines.openidea = "^1.21"
@@ -13,7 +13,7 @@ wasm = "dist/plugin.wasm"
 activation = ["on-startup-finished", "on-event:settings-changed"]
 
 [capabilities]
-required = ["project.read", "vcs.read", "process:gt", "events"]
+required = ["project.read", "vcs.read", "process:gt", "process:git", "events"]
 
 [contributes.settings]
 schema = "settings.schema.json"

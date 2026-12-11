@@ -24,6 +24,9 @@ struct Graphite {
     current: Option<String>,
     changed_files: u32,
     files: Vec<String>,
+    /// Last `gt` invocation the panel ran, and whether it exited cleanly.
+    last_command: Option<String>,
+    last_ok: bool,
     operation: Option<String>,
     open_view: Option<String>,
     applied_side: Option<String>,
@@ -36,6 +39,10 @@ struct PageAction {
     onto: Option<String>,
     parent: Option<String>,
     commit: Option<bool>,
+    /// Set by the stack view's Sync menu. `None` follows the Sync setting.
+    delete: Option<bool>,
+    /// Paths the uncommitted sheet included. `None` means stage everything.
+    paths: Option<Vec<String>>,
     confirmed: bool,
 }
 
@@ -44,6 +51,8 @@ impl Plugin for Graphite {
         // Denied when the install grant predates the events capability. The panel
         // still opens; it refreshes when the user asks instead of on every change.
         let _ = host::subscribe(EventKind::VcsChanged);
+        let _ = host::subscribe(EventKind::FileSaved);
+        let _ = host::subscribe(EventKind::FilesChanged);
         let _ = host::subscribe(EventKind::SettingsChanged);
         let _ = self.apply_sidebar();
         Ok(())
@@ -53,11 +62,19 @@ impl Plugin for Graphite {
         if events.iter().any(is_settings_change) {
             let _ = self.apply_sidebar();
         }
-        if events.iter().any(|event| matches!(event, Event::VcsChanged(_))) {
-            self.stack = None;
-            self.load_error = None;
+        if events.iter().any(is_worktree_change) {
+            let before = self.current.clone();
+            self.read_repo(ctx);
+            let reload = self.current != before || (self.stack.is_none() && self.load_error.is_none());
             if let Some(view) = self.open_view.clone() {
-                self.push_state(&view, ctx);
+                if reload {
+                    if let Some(project) = ctx.project() {
+                        self.ensure_loaded(&project);
+                    }
+                }
+                self.publish(&view);
+            } else {
+                self.update_chrome();
             }
         }
     }
@@ -131,9 +148,20 @@ impl Graphite {
         let project = project(ctx)?;
         let current = self.current.clone().or_else(|| current_branch(&project).ok().flatten());
         let target = target_branch(ctx, arg)?;
+        if matches!(id, "create" | "modify") {
+            if let Some(paths) = form.and_then(|form| form.paths.as_deref()) {
+                stage_selected(&project, paths)?;
+            }
+        }
         let args = command_args(id, &project, target.as_deref(), current.as_deref(), form)?;
+        if id == "modify" && current.as_deref().is_some_and(|name| self.stack.as_ref().and_then(|stack| stack.get(name)).is_some_and(|branch| branch.trunk)) {
+            return Err(Error::Failed("Modify applies to a branch stacked on trunk, not the trunk branch itself.".into()));
+        }
+        self.last_command = Some(gt::display(&args));
+        self.last_ok = false;
         let title = format!("Graphite: {id}");
         run(&project, &title, &args)?;
+        self.last_ok = true;
         if matches!(id, "sync" | "submit" | "submit-update" | "restack" | "get") {
             host::notify(NotificationLevel::Info, "Graphite", &format!("{id} finished"));
         }
@@ -167,7 +195,9 @@ fn command_args(
 ) -> Result<Vec<String>, Error> {
     match id {
         "sync" => {
-            let delete_merged = host::setting_bool("syncDeleteMerged").unwrap_or(false);
+            let delete_merged = form
+                .and_then(|form| form.delete)
+                .unwrap_or_else(|| host::setting_bool("syncDeleteMerged").unwrap_or(false));
             accept(
                 form,
                 "Sync trunk?",
@@ -211,7 +241,8 @@ fn command_args(
                 let onto = target.filter(|name| current != Some(*name)).map(str::to_owned);
                 (message, name, onto)
             };
-            gt::create(name.as_deref(), message.trim(), onto.as_deref()).map_err(invalid)
+            gt::create(name.as_deref(), message.trim(), onto.as_deref(), form.and_then(|form| form.paths.as_ref()).is_none())
+                .map_err(invalid)
         }
         "modify" => {
             let commit = form
@@ -235,7 +266,7 @@ fn command_args(
                 accept(form, "Modify this branch?", &format!("Check out {name}, then amend or commit onto it."))?;
                 run(project, "Graphite: checkout", &gt::checkout(name).map_err(invalid)?)?;
             }
-            gt::modify(message.as_deref(), None, commit).map_err(invalid)
+            gt::modify(message.as_deref(), None, commit, form.and_then(|form| form.paths.as_ref()).is_none()).map_err(invalid)
         }
         "checkout" => {
             let name = target.ok_or_else(|| Error::Failed("Select a branch to check out.".into()))?;
@@ -400,7 +431,34 @@ impl Views for Graphite {
             }
             "info" => {
                 if let Some(branch) = value.get("branch").and_then(Value::as_str) {
-                    self.post_info(view, ctx, branch);
+                    self.post_branch_files(view, ctx, branch);
+                }
+            }
+            "open" => {
+                if let Some(path) = value.get("path").and_then(Value::as_str) {
+                    if !is_project_path(path) {
+                        return Ok(());
+                    }
+                    let result = if let Some(branch) = value.get("branch").and_then(Value::as_str) {
+                        self.open_branch_file(ctx, branch, path)
+                    } else {
+                        host::open_editor(path, None)
+                    };
+                    if let Err(error) = result {
+                        self.post(view, &json!({ "type": "error", "message": error.to_string() }));
+                    }
+                }
+            }
+            "settings" => {
+                let _ = host::open_settings(None);
+            }
+            "stage" | "unstage" | "discard" => {
+                if let Err(error) = self.git_worktree(view, ctx, op) {
+                    self.post(
+                        view,
+                        &json!({ "type": "error", "message": error.to_string(), "command": self.last_command }),
+                    );
+                    self.publish(view);
                 }
             }
             _ if !op.is_empty() => self.run_page(view, ctx, op, &value),
@@ -445,6 +503,10 @@ impl Graphite {
             self.load_error = Some("Open a project to see its Graphite stack.".into());
         }
         self.update_chrome();
+        self.publish(view);
+    }
+
+    fn publish(&self, view: &str) {
         let branches = self.stack.as_ref().map(|stack| {
             let mut rows = stack.rows();
             rows.reverse();
@@ -475,6 +537,8 @@ impl Graphite {
                 "current": self.current,
                 "changedFiles": self.changed_files,
                 "files": self.files,
+                "command": self.last_command,
+                "commandOk": self.last_ok,
                 "operation": self.operation,
                 "error": self.load_error,
                 "status": status,
@@ -484,20 +548,84 @@ impl Graphite {
         );
     }
 
-    fn post_info(&self, view: &str, ctx: &Invocation, branch: &str) {
-        let text = match ctx.project() {
-            Some(project) => {
-                let mut text = read_info(&project, branch, false);
-                let stat = read_info(&project, branch, true);
-                if !stat.is_empty() {
-                    text.push_str("\n\n");
-                    text.push_str(&stat);
-                }
-                text
-            }
-            None => "Open a project first.".into(),
+    fn post_branch_files(&mut self, view: &str, ctx: &Invocation, branch: &str) {
+        if check_branch_name(branch).is_err() {
+            return;
+        }
+        let Some(project) = ctx.project() else {
+            return;
         };
-        self.post(view, &json!({ "type": "info", "branch": branch, "text": text }));
+        if self.stack.is_none() {
+            self.ensure_loaded(&project);
+        }
+        let meta = self.stack.as_ref().and_then(|stack| stack.get(branch)).cloned();
+        let (files, error) = match meta {
+            Some(meta) => branch_files(&project, &meta, branch),
+            None => (Vec::new(), Some(format!("{branch} is not in the Graphite stack"))),
+        };
+        self.post(view, &json!({ "type": "files", "branch": branch, "files": files, "error": error }));
+    }
+
+    /// The file as the branch changed it, against its parent, in the diff viewer.
+    fn open_branch_file(&mut self, ctx: &Invocation, branch: &str, path: &str) -> Result<(), Error> {
+        check_branch_name(branch).map_err(Error::Failed)?;
+        let project = project(ctx)?;
+        if self.stack.is_none() {
+            self.ensure_loaded(&project);
+        }
+        let Some(meta) = self.stack.as_ref().and_then(|stack| stack.get(branch)).cloned() else {
+            return Err(Error::Failed(format!("{branch} is not in the Graphite stack")));
+        };
+        let Some(parent) = meta.parent.clone() else {
+            return host::open_editor(path, None);
+        };
+        let left = match show_blob(&project, &parent, path) {
+            Ok(text) => text,
+            Err(_) => match meta.parent_sha.as_deref() {
+                Some(sha) => show_blob(&project, sha, path)?,
+                None => return Err(Error::Failed(format!("could not read {path} at {parent}"))),
+            },
+        };
+        let right = show_blob(&project, branch, path)?;
+        if left.is_none() && right.is_none() {
+            return Err(Error::Failed(format!("{path} is not in {parent} or {branch}")));
+        }
+        host::open_file_diff(
+            &openidea_plugin::FileDiff {
+                left,
+                right,
+                left_label: Some(parent),
+                right_label: Some(branch.to_owned()),
+                title: Some(path.to_owned()),
+            },
+            Some(path),
+        )
+    }
+
+    fn git_worktree(&mut self, view: &str, ctx: &Invocation, op: &str) -> Result<(), Error> {
+        let project = project(ctx)?;
+        let commands: &[&[&str]] = match op {
+            "stage" => &[&["add", "--all"]],
+            "unstage" => &[&["restore", "--staged", "."]],
+            "discard" => &[&["reset", "--hard"], &["clean", "-fd"]],
+            _ => return Ok(()),
+        };
+        for args in commands {
+            let owned: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+            self.last_command = Some(format!("git {}", owned.join(" ")));
+            self.last_ok = false;
+            let out = project.run_process("git", &owned, None)?;
+            if out.status != Some(0) {
+                return Err(Error::Failed(gt::summarize(&out.stdout, &out.stderr)));
+            }
+            self.last_ok = true;
+        }
+        if op == "discard" {
+            self.last_command = Some("git reset --hard && git clean -fd".into());
+        }
+        self.read_repo(ctx);
+        self.publish(view);
+        Ok(())
     }
 
     fn run_page(&mut self, view: &str, ctx: &Invocation, op: &str, value: &Value) {
@@ -507,7 +635,10 @@ impl Graphite {
             Ok(_) => {}
             Err(Error::Cancelled) => self.push_state(view, ctx),
             Err(error) => {
-                self.post(view, &json!({ "type": "error", "message": error.to_string() }));
+                self.post(
+                    view,
+                    &json!({ "type": "error", "message": error.to_string(), "command": self.last_command }),
+                );
                 self.push_state(view, ctx);
             }
         }
@@ -526,10 +657,17 @@ impl Graphite {
         match project.vcs_status() {
             Ok(Some(status)) => {
                 self.current = status.branch;
-                self.changed_files = status.changed_files;
                 self.operation = status.operation;
-                self.files = uncommitted_files(&project).unwrap_or_default();
-                self.load_error = None;
+                match working_tree_files(&project) {
+                    Some(files) => {
+                        self.changed_files = u32::try_from(files.len()).unwrap_or(u32::MAX);
+                        self.files = files;
+                    }
+                    None => {
+                        self.changed_files = status.changed_files;
+                        self.files.clear();
+                    }
+                }
             }
             Ok(None) => self.load_error = Some("This project is not a Git repository.".into()),
             Err(Error::Denied(_)) => {
@@ -570,33 +708,63 @@ fn explain_failure(out: &ProcessOutput) -> String {
     summary
 }
 
-fn read_info(project: &Project, branch: &str, stat: bool) -> String {
-    let args = match gt::info(branch, stat) {
-        Ok(args) => args,
-        Err(error) => return error,
-    };
-    match exec(project, &args, Some("Graphite: branch info"), false) {
-        Ok(out) if out.status == Some(0) => clip_text(&out.stdout),
-        Ok(out) => gt::summarize(&out.stdout, &out.stderr),
-        Err(error) => error.to_string(),
+fn branch_files(project: &Project, meta: &model::Branch, branch: &str) -> (Vec<String>, Option<String>) {
+    let mut specs: Vec<Vec<String>> = Vec::new();
+    if let Some(parent) = meta.parent.as_deref() {
+        specs.push(vec![parent.to_owned(), branch.to_owned()]);
+        specs.push(vec![format!("{parent}..{branch}")]);
+    }
+    if let Some(sha) = meta.parent_sha.as_deref() {
+        specs.push(vec![sha.to_owned(), branch.to_owned()]);
+    }
+    if specs.is_empty() {
+        return (Vec::new(), None);
+    }
+    let mut last_error = None;
+    for spec in specs {
+        match diff_name_status(project, &spec) {
+            Ok(files) if !files.is_empty() => return (files, None),
+            Ok(_) => {}
+            Err(error) => last_error = Some(error),
+        }
+    }
+    (Vec::new(), last_error)
+}
+
+fn diff_name_status(project: &Project, spec: &[String]) -> Result<Vec<String>, String> {
+    let mut args = vec!["diff".to_string(), "--name-status".to_string(), "-z".to_string(), "--find-renames".to_string()];
+    args.extend(spec.iter().cloned());
+    args.push("--".to_string());
+    match project.run_process("git", &args, None) {
+        Ok(out) if out.status == Some(0) => {
+            let files = model::parse_name_status(&out.stdout);
+            if !files.is_empty() || !out.stdout.contains('\n') {
+                return Ok(files);
+            }
+            Ok(model::parse_name_status_lines(&out.stdout))
+        }
+        Ok(out) => Err(gt::summarize(&out.stdout, &out.stderr)),
+        Err(error) => Err(error.to_string()),
     }
 }
 
-fn uncommitted_files(project: &Project) -> Result<Vec<String>, Error> {
-    let Some(draft) = host::pending_commit()? else {
-        return Ok(Vec::new());
-    };
-    let root = project.root()?;
-    Ok(draft
-        .changes
-        .iter()
-        .map(|change| format!("{}\t{}", change.status, strip_prefix(&change.path, &root)))
-        .collect())
+fn working_tree_files(project: &Project) -> Option<Vec<String>> {
+    let args = [
+        "status".to_string(),
+        "--porcelain=v1".to_string(),
+        "-z".to_string(),
+        "--untracked-files=all".to_string(),
+    ];
+    if let Ok(out) = project.run_process("git", &args, None) {
+        if out.status == Some(0) {
+            return Some(model::parse_porcelain(&out.stdout));
+        }
+    }
+    project.vcs_diff(None, None).ok().flatten().map(|diff| model::parse_diff_files(&diff))
 }
 
-fn strip_prefix<'a>(path: &'a str, root: &str) -> &'a str {
-    let rest = path.strip_prefix(root).unwrap_or(path);
-    rest.trim_start_matches(['/', '\\'])
+fn is_worktree_change(event: &Event) -> bool {
+    matches!(event, Event::VcsChanged(_) | Event::FileSaved(_) | Event::FilesChanged(_))
 }
 
 fn current_branch(project: &Project) -> Result<Option<String>, Error> {
@@ -692,8 +860,59 @@ fn page_action(value: &Value) -> PageAction {
         onto: text("onto"),
         parent: text("parent"),
         commit: value.get("commit").and_then(Value::as_bool),
+        paths: value.get("paths").and_then(Value::as_array).map(|items| {
+            items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect()
+        }),
+        delete: value.get("delete").and_then(Value::as_bool),
         confirmed: value.get("confirmed").and_then(Value::as_bool).unwrap_or(false),
     }
+}
+
+fn show_blob(project: &Project, rev: &str, path: &str) -> Result<Option<String>, Error> {
+    let args = ["--no-pager".to_string(), "show".to_string(), format!("{rev}:{path}")];
+    let out = project.run_process("git", &args, None)?;
+    if out.status == Some(0) {
+        if out.stdout.contains('\0') {
+            return Err(Error::Failed(format!("{path} is binary")));
+        }
+        return Ok(Some(out.stdout));
+    }
+    let err = format!("{}{}", out.stderr, out.stdout).to_ascii_lowercase();
+    if err.contains("does not exist") || err.contains("exists on disk") {
+        return Ok(None);
+    }
+    Err(Error::Failed(gt::summarize(&out.stdout, &out.stderr)))
+}
+
+fn stage_selected(project: &Project, paths: &[String]) -> Result<(), Error> {
+    if paths.is_empty() {
+        return Err(Error::Failed("Select at least one file.".into()));
+    }
+    for path in paths {
+        if !is_project_path(path) {
+            return Err(Error::Failed(format!("{path} is not a file in this project")));
+        }
+    }
+    let reset = ["reset".to_string(), "-q".to_string()];
+    let out = project.run_process("git", &reset, None)?;
+    if out.status != Some(0) {
+        return Err(Error::Failed(gt::summarize(&out.stdout, &out.stderr)));
+    }
+    let mut add = vec!["add".to_string(), "--".to_string()];
+    add.extend(paths.iter().cloned());
+    let out = project.run_process("git", &add, None)?;
+    if out.status != Some(0) {
+        return Err(Error::Failed(gt::summarize(&out.stdout, &out.stderr)));
+    }
+    Ok(())
+}
+
+fn is_project_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with(['/', '\\'])
+        && !path.contains("..")
+        && !path.contains('\0')
+        && path.chars().nth(1) != Some(':')
 }
 
 #[cfg(test)]
@@ -705,6 +924,14 @@ mod tests {
         assert_eq!(view_for_side(None), "stack-right");
         assert_eq!(view_for_side(Some("right")), "stack-right");
         assert_eq!(view_for_side(Some("left")), "stack-left");
+    }
+
+    #[test]
+    fn file_open_stays_inside_the_project() {
+        assert!(super::is_project_path("apps/public/Preferences.tsx"));
+        assert!(!super::is_project_path("../secret"));
+        assert!(!super::is_project_path("/etc/passwd"));
+        assert!(!super::is_project_path("C:/Windows"));
     }
 }
 

@@ -6,276 +6,815 @@
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body {
       margin: 0;
-      height: 100vh;
       display: flex;
       flex-direction: column;
       background: var(--openidea-bg);
       color: var(--openidea-fg);
       font-family: var(--openidea-font-ui, system-ui, sans-serif);
-      font-size: var(--openidea-font-size, 13px);
+      font-size: 12px;
+      line-height: 1.3;
+      user-select: none;
     }
-    header, .toolbar, .panel, .card, input, button { font: inherit; }
-    header {
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .toolbar {
       display: flex;
-      align-items: baseline;
-      gap: 8px;
-      padding: 10px 12px 0;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 8px 4px;
     }
-    header strong { color: var(--openidea-fg-strong); font-size: 14px; }
-    header span, .muted { color: var(--openidea-fg-muted); }
-    .toolbar, .form, .actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
-    button, .chip {
+    .split {
+      display: inline-flex;
+      align-items: stretch;
       border: 1px solid var(--openidea-border);
+      border-radius: 4px;
       background: var(--openidea-bg-elevated);
-      color: var(--openidea-fg);
-      border-radius: 6px;
-      padding: 4px 8px;
-      cursor: pointer;
+      overflow: hidden;
     }
-    button.primary { background: var(--openidea-accent); color: var(--openidea-fg-on-accent); border-color: transparent; }
-    button:disabled { opacity: 0.5; cursor: default; }
+    .split button {
+      border: 0;
+      background: transparent;
+      padding: 3px 8px;
+      height: 24px;
+    }
+    .split button + button { border-left: 1px solid var(--openidea-border); padding: 3px 6px; }
+    .split button:hover:not(:disabled), .icon:hover:not(:disabled), .menu button:hover:not(:disabled), .file:hover, .folder:hover {
+      background: var(--openidea-bg-hover);
+    }
+    .spacer { flex: 1; }
+    .icon {
+      width: 24px;
+      height: 24px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--openidea-fg-muted);
+      display: grid;
+      place-items: center;
+      padding: 0;
+    }
+    .icon svg, .badge svg, .twisty svg, .glyph svg { display: block; }
     .banner {
-      margin: 0 12px;
-      padding: 8px 10px;
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--openidea-danger) 16%, transparent);
-      color: var(--openidea-fg);
-      white-space: pre-wrap;
-    }
-    main { display: flex; min-height: 0; flex: 1; }
-    .stack, .inspector { overflow: auto; padding: 4px 12px 16px; }
-    .stack { flex: 1.2; }
-    .inspector {
-      flex: 0.9;
-      border-left: 1px solid var(--openidea-border);
-      min-width: 180px;
-    }
-    .card {
-      position: relative;
-      margin: 0 0 8px 18px;
-      padding: 8px 10px;
-      border: 1px solid var(--openidea-border);
-      border-radius: 8px;
-      background: var(--openidea-bg-elevated);
-      cursor: pointer;
-    }
-    .card::before {
-      content: "";
-      position: absolute;
-      left: -14px;
-      top: -8px;
-      bottom: -8px;
-      width: 2px;
-      background: var(--openidea-border);
-    }
-    .card:first-child::before { top: 14px; }
-    .card:last-child::before { bottom: 14px; }
-    .card::after {
-      content: "";
-      position: absolute;
-      left: -17px;
-      top: 14px;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--openidea-fg-muted);
-    }
-    .card.current { border-color: var(--openidea-accent); box-shadow: inset 3px 0 0 var(--openidea-accent); }
-    .card.current::after { background: var(--openidea-accent); }
-    .card.warn { border-color: var(--openidea-warning); }
-    .card.selected { background: var(--openidea-bg-selected); }
-    .name { font-weight: 600; word-break: break-all; }
-    .meta { margin-top: 4px; color: var(--openidea-fg-muted); }
-    .pr { color: var(--openidea-link); }
-    input {
-      width: 100%;
-      margin-top: 4px;
+      margin: 0 8px 4px;
       padding: 6px 8px;
-      border-radius: 6px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--openidea-danger) 16%, transparent);
+      white-space: pre-wrap;
+      user-select: text;
+    }
+    .banner .row { display: flex; gap: 6px; margin-top: 6px; }
+    .banner button, .texty {
+      border: 1px solid var(--openidea-border);
+      background: var(--openidea-bg-elevated);
+      border-radius: 4px;
+      padding: 2px 8px;
+    }
+    .list { flex: 1; min-height: 0; overflow: auto; padding-bottom: 8px; }
+    .branch {
+      display: grid;
+      grid-template-columns: 22px minmax(0, 1fr) auto;
+      align-items: center;
+      height: 26px;
+      padding-right: 8px;
+      cursor: grab;
+    }
+    .branch:hover:not(.current) { background: var(--openidea-bg-hover); }
+    .branch.current { background: var(--openidea-accent); color: var(--openidea-fg-on-accent); }
+    .branch.picked:not(.current) {
+      background: color-mix(in srgb, var(--openidea-accent) 20%, transparent);
+      box-shadow: inset 0 0 0 1px var(--openidea-accent);
+    }
+    .branch.drop { box-shadow: inset 0 2px 0 var(--openidea-accent); }
+    .branch.trunk { cursor: default; }
+    .rail { position: relative; height: 100%; }
+    .rail i {
+      position: absolute;
+      left: 10px;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: color-mix(in srgb, var(--openidea-fg-muted) 70%, transparent);
+    }
+    .branch:first-child .rail i { top: 50%; }
+    .branch:last-child .rail i { bottom: 50%; }
+    .branch:only-child .rail i { display: none; }
+    .rail b {
+      position: absolute;
+      z-index: 1;
+      left: 7px;
+      top: 50%;
+      width: 7px;
+      height: 7px;
+      margin-top: -4px;
+      border-radius: 50%;
+      border: 1.5px solid currentColor;
+      background: var(--openidea-bg);
+    }
+    .branch.current .rail b { background: var(--openidea-fg-on-accent); border-color: var(--openidea-fg-on-accent); }
+    .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badges { display: flex; align-items: center; gap: 6px; color: var(--openidea-fg-muted); font-size: 11px; }
+    .branch.current .badges { color: color-mix(in srgb, var(--openidea-fg-on-accent) 80%, transparent); }
+    .pr { color: var(--openidea-success); display: inline-flex; align-items: center; gap: 3px; }
+    .branch.current .pr { color: var(--openidea-fg-on-accent); }
+    .warn { color: var(--openidea-warning); }
+    .branch.work { cursor: default; }
+    .branch.work .name { color: var(--openidea-warning); }
+    .branch.work .rail b { border-color: var(--openidea-warning); }
+    .resizer {
+      flex: 0 0 auto;
+      height: 5px;
+      cursor: ns-resize;
+      border-top: 1px solid var(--openidea-border);
+    }
+    .resizer:hover, .resizer.dragging { background: color-mix(in srgb, var(--openidea-accent) 45%, transparent); }
+    .sheet {
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 auto;
+      height: 180px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .sheet.collapsed { height: auto !important; }
+    .sheet.collapsed .body { display: none; }
+    .sheet header {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px;
+      min-height: 28px;
+    }
+    .sheet header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .count {
+      min-width: 16px;
+      padding: 0 5px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--openidea-fg-muted) 28%, transparent);
+      color: var(--openidea-fg);
+      font-size: 11px;
+      text-align: center;
+    }
+    .sheet header .spacer { flex: 1; }
+    .twisty { border: 0; background: transparent; color: var(--openidea-fg-muted); width: 18px; height: 18px; padding: 0; }
+    .sheet.collapsed .twisty svg { transform: rotate(-90deg); }
+    .body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 4px 4px 8px; }
+    .folder, .file {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      height: 22px;
+      padding-right: 6px;
+      border-radius: 3px;
+    }
+    .file { cursor: pointer; }
+    .file input { margin: 0; flex: 0 0 auto; cursor: pointer; }
+    .file.added { color: var(--openidea-success); }
+    .file.untracked { color: var(--openidea-warning); }
+    .file.deleted { color: var(--openidea-danger); }
+    .file.renamed { color: var(--openidea-info, var(--openidea-link)); }
+    .glyph { width: 14px; height: 14px; flex: 0 0 auto; color: var(--openidea-fg-muted); }
+    .dot { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; background: var(--openidea-fg-muted); }
+    .dot.modified { background: var(--openidea-fg-muted); }
+    .dot.added { background: var(--openidea-success); }
+    .dot.untracked { background: var(--openidea-warning); }
+    .dot.deleted { background: var(--openidea-danger); }
+    .dot.renamed { background: var(--openidea-info, var(--openidea-link)); }
+    .empty { color: var(--openidea-fg-muted); padding: 8px 4px; }
+    .summary { color: var(--openidea-fg-muted); white-space: pre-wrap; user-select: text; margin: 0 0 6px; }
+    [hidden] { display: none !important; }
+    .composer, .actions, .tools { flex: 0 0 auto; }
+    .tools { display: flex; align-items: center; }
+    .branch.work.picked { background: color-mix(in srgb, var(--openidea-warning) 16%, transparent); }
+    .composer { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 0; }
+    .composer input[type="text"] {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 4px;
       border: 1px solid var(--openidea-border);
       background: var(--openidea-bg-input);
-      color: var(--openidea-fg);
+      user-select: text;
     }
-    pre {
-      margin: 8px 0 0;
-      white-space: pre-wrap;
+    .composer label { display: flex; gap: 6px; align-items: center; color: var(--openidea-fg-muted); }
+    .actions { display: flex; gap: 6px; padding: 6px 8px 8px; }
+    .actions button {
+      flex: 1;
+      height: 28px;
+      border-radius: 4px;
+      border: 1px solid var(--openidea-border);
+      background: var(--openidea-bg-elevated);
+    }
+    .actions button.primary {
+      background: var(--openidea-accent);
+      color: var(--openidea-fg-on-accent);
+      border-color: transparent;
+    }
+    .menu {
+      position: fixed;
+      z-index: 5;
+      min-width: 200px;
+      padding: 4px;
+      border: 1px solid var(--openidea-border);
+      border-radius: 6px;
+      background: var(--openidea-bg-elevated);
+      box-shadow: 0 8px 24px color-mix(in srgb, black 40%, transparent);
+    }
+    .menu button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      border-radius: 4px;
+      padding: 6px 8px;
+    }
+    .hint {
+      position: fixed;
+      z-index: 6;
+      pointer-events: none;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--openidea-border);
+      background: var(--openidea-bg-elevated);
+    }
+    .command {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 26px;
+      padding: 0 8px;
+      border-top: 1px solid var(--openidea-border);
+      background: var(--openidea-bg);
+      color: var(--openidea-fg-muted);
       font-family: var(--openidea-font-mono, ui-monospace, monospace);
-      font-size: 12px;
+      font-size: 11px;
     }
-    label { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+    .command .text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+    .command .mark { width: 14px; text-align: center; flex: 0 0 auto; }
+    .command.ok .mark { color: var(--openidea-success); }
+    .command.bad .mark { color: var(--openidea-danger); }
+    .command.running .mark { color: var(--openidea-fg-muted); }
   </style>
 </head>
 <body>
-  <header>
-    <strong>Graphite</strong>
-    <span id="status">Loading the stack…</span>
-  </header>
   <div class="toolbar">
-    <button id="refresh" type="button">Refresh</button>
-    <button id="sync" type="button">Sync</button>
-    <button id="submit" class="primary" type="button">Submit</button>
-    <button id="create" type="button">Create</button>
-    <button id="modify" type="button">Modify</button>
-    <button id="restack" type="button">Restack</button>
+    <div class="split">
+      <button id="sync" type="button">Sync</button>
+      <button id="sync-menu" type="button" aria-label="Sync options">▾</button>
+    </div>
+    <span class="spacer"></span>
+    <button id="refresh" class="icon" type="button" aria-label="Refresh" title="Refresh">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.5"/><path d="M13.4 2.6V5.4H10.6"/></svg>
+    </button>
+    <button id="settings" class="icon" type="button" aria-label="Graphite settings" title="Settings">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M6.6 1.4h2.8l.3 1.7c.4.1.7.3 1 .6l1.6-.7 1.4 2.4-1.3 1.1c.1.3.1.6.1.9s0 .6-.1.9l1.3 1.1-1.4 2.4-1.6-.7c-.3.2-.6.4-1 .6l-.3 1.7H6.6l-.3-1.7c-.4-.1-.7-.3-1-.6l-1.6.7-1.4-2.4 1.3-1.1a3 3 0 0 1 0-1.8L2.3 5.4 3.7 3l1.6.7c.3-.2.6-.4 1-.6l.3-1.7zM8 6.2A1.8 1.8 0 1 0 8 9.8 1.8 1.8 0 0 0 8 6.2z"/></svg>
+    </button>
   </div>
   <div id="banner" class="banner" hidden></div>
-  <form id="composer" class="form" hidden>
-    <input id="message" placeholder="Commit message" />
-    <input id="extra" placeholder="" />
-    <label id="commit-row"><input id="commit" type="checkbox" /> New commit</label>
-    <button id="apply" class="primary" type="button">Apply</button>
-    <button id="cancel" type="button">Cancel</button>
-  </form>
-  <main>
-    <section class="stack" id="stack"></section>
-    <section class="inspector">
-      <div class="muted" id="inspect-title">Select a branch</div>
-      <div class="actions" id="inspect-actions" hidden>
-        <button id="checkout" type="button">Checkout</button>
-        <button id="pr" type="button">Open PR</button>
-        <button id="move" type="button">Move</button>
-        <button id="delete" type="button">Delete</button>
-      </div>
-      <pre id="info"></pre>
-    </section>
-  </main>
+  <div id="stack" class="list"></div>
+  <div id="resizer" class="resizer" title="Drag to resize uncommitted changes"></div>
+  <section class="sheet" id="sheet">
+    <header>
+      <button id="collapse" class="twisty" type="button" aria-label="Toggle changes">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M3.2 5.4 8 10.2l4.8-4.8 1.1 1.1L8 12.4 2.1 6.5z"/></svg>
+      </button>
+      <strong id="sheet-title">UNCOMMITTED CHANGES</strong>
+      <span id="sheet-count" class="count">0</span>
+      <span class="spacer"></span>
+      <span id="work-tools" class="tools">
+        <button id="stage" class="icon" type="button" title="Select all files" aria-label="Select all files">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg>
+        </button>
+        <button id="unstage" class="icon" type="button" title="Clear the file selection" aria-label="Clear the file selection">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8h10"/></svg>
+        </button>
+        <button id="discard" class="icon" type="button" title="Discard all changes" aria-label="Discard all changes">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.2 4.2h9.6M6.2 4.2V3h3.6v1.2M4.4 4.2l.6 9h6l.6-9"/></svg>
+        </button>
+      </span>
+      <button id="more" class="icon" type="button" aria-label="Branch actions" title="Branch actions">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>
+      </button>
+    </header>
+    <div class="body" id="body"></div>
+    <form id="composer" class="composer">
+      <input id="title" type="text" placeholder="Title" autocomplete="off" />
+    </form>
+    <div class="actions" id="actions">
+      <button id="modify" type="button">Modify the current branch</button>
+      <button id="create" class="primary" type="button">Create a new branch</button>
+    </div>
+    <div class="actions" id="checkout-actions" hidden>
+      <button id="checkout" class="primary" type="button">Check out</button>
+    </div>
+  </section>
+  <footer id="command" class="command">
+    <span id="command-mark" class="mark"></span>
+    <span id="command-text" class="text">No command yet</span>
+  </footer>
+  <div id="menu" class="menu" hidden></div>
+  <div id="hint" class="hint" hidden></div>
   <script>
     const $ = (id) => document.getElementById(id);
-    const state = { data: null, selected: null, mode: null, busy: false };
+    const state = { data: null, selected: null, branchFiles: {}, branchNote: {}, checked: {}, busy: false, drag: null, notice: null, command: null, commandOk: true, pendingCommand: null };
+
+    const ICONS = {
+      cloud: '<svg class="badge" width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M5.1 12.2h6a2.4 2.4 0 0 0 .2-4.8 3.3 3.3 0 0 0-6.3-.8 2.3 2.3 0 0 0 .1 5.6z"/></svg>',
+      cloudEmpty: '<svg class="badge" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M5.1 12.2h6a2.4 2.4 0 0 0 .2-4.8 3.3 3.3 0 0 0-6.3-.8 2.3 2.3 0 0 0 .1 5.6z"/></svg>',
+      folder: '<svg class="glyph" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3.5h4l1.2 1.4H14.5v7.6h-13z" opacity=".9"/></svg>',
+      file: '<svg class="glyph" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M4 1.5h5l3 3V14.5H4z"/><path d="M9 1.5V5h3" fill="none" stroke="var(--openidea-bg)"/></svg>'
+    };
 
     function send(message) {
       if (!window.openidea) return;
-      state.busy = true;
+      const quiet = message.op === "info" || message.op === "open" || message.op === "settings";
+      if (!quiet) {
+        state.busy = true;
+        state.notice = null;
+        state.pendingCommand = describe(message);
+      }
       paint();
       openidea.postMessage(JSON.stringify(message));
     }
 
+    function branches() {
+      return (state.data && state.data.branches) || [];
+    }
+
+    function selectedBranch() {
+      return branches().find((branch) => branch.name === state.selected) || null;
+    }
+
+    function isDescendant(name, ancestor) {
+      const seen = new Set();
+      let current = name;
+      while (current && !seen.has(current)) {
+        if (current === ancestor) return true;
+        seen.add(current);
+        const branch = branches().find((item) => item.name === current);
+        current = branch && branch.parent;
+      }
+      return false;
+    }
+
     function paint() {
       const data = state.data;
-      $("status").textContent = data ? (data.status || data.side || "") : "Waiting for the IDE…";
       const banner = $("banner");
+      banner.replaceChildren();
       if (data && data.error) {
         banner.hidden = false;
         banner.textContent = data.error;
+      } else if (state.notice) {
+        banner.hidden = false;
+        banner.textContent = state.notice;
+      } else if (data && data.operation) {
+        banner.hidden = false;
+        banner.append(data.operation);
+        const row = document.createElement("div");
+        row.className = "row";
+        row.append(actionButton("Continue", () => send({ op: "continue", confirmed: true })));
+        row.append(actionButton("Abort", () => send({ op: "abort", confirmed: true })));
+        banner.append(row);
       } else {
         banner.hidden = true;
       }
-      for (const id of ["refresh", "sync", "submit", "create", "modify", "restack", "apply", "checkout", "pr", "move", "delete"]) {
-        $(id).disabled = state.busy;
-      }
+      for (const id of ["sync", "sync-menu", "refresh", "more"]) $(id).disabled = state.busy;
       const stack = $("stack");
       stack.replaceChildren();
-      if (!data) return;
-      if (data.changedFiles > 0) stack.append(card({ name: "Uncommitted changes", detail: data.changedFiles + (data.changedFiles === 1 ? " file" : " files"), key: null, dirty: true }));
-      for (const branch of data.branches || []) stack.append(card(branch));
-      const selected = (data.branches || []).find((branch) => branch.name === state.selected);
-      $("inspect-title").textContent = selected ? selected.name : (data.changedFiles ? "Uncommitted changes" : "Select a branch");
-      $("inspect-actions").hidden = !selected;
-      if (!selected && data.files && data.files.length) $("info").textContent = data.files.join("\n");
+      if (!data) {
+        stack.append(note("Waiting for the IDE…"));
+      } else {
+        stack.append(workRow(workFiles().length));
+        for (const branch of branches()) stack.append(row(branch));
+      }
+      paintSheet();
+      paintCommand();
     }
 
-    function card(branch) {
-      const el = document.createElement("article");
-      el.className = "card" + (branch.current ? " current" : "") + (branch.needsRestack ? " warn" : "") + (branch.name === state.selected ? " selected" : "");
+    function workFiles() {
+      return parseFileRows((state.data && state.data.files) || []);
+    }
+
+    function parseFileRows(rows) {
+      const files = [];
+      for (const row of rows) {
+        if (row && typeof row === "object") {
+          if (row.path) files.push({ path: String(row.path), status: fileKind(row.status) });
+          continue;
+        }
+        const text = String(row);
+        const tab = text.indexOf("\t");
+        const status = tab === -1 ? "modified" : text.slice(0, tab);
+        const path = tab === -1 ? text : text.slice(tab + 1);
+        if (path) files.push({ path, status: fileKind(status) });
+      }
+      files.sort((a, b) => a.path.localeCompare(b.path));
+      return files;
+    }
+
+    function fileKind(status) {
+      const value = String(status || "").trim().toLowerCase();
+      if (value === "a" || value === "added" || value === "new" || value === "copied") return "added";
+      if (value === "?" || value === "??" || value === "untracked" || value === "u") return "untracked";
+      if (value === "d" || value === "deleted") return "deleted";
+      if (value === "r" || value === "renamed" || value === "type-changed") return "renamed";
+      return "modified";
+    }
+
+    function workRow(count) {
+      const el = document.createElement("div");
+      el.className = "branch work" + (state.selected ? "" : " picked");
+      const rail = document.createElement("div");
+      rail.className = "rail";
+      rail.append(document.createElement("i"), document.createElement("b"));
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = "Uncommitted changes";
+      const badges = document.createElement("div");
+      badges.className = "badges";
+      if (count > 0) badges.append(document.createTextNode(String(count)));
+      el.append(rail, name, badges);
+      el.onclick = () => select(null);
+      return el;
+    }
+
+    function paintCommand() {
+      const bar = $("command");
+      const text = state.pendingCommand || state.command || "No command yet";
+      bar.className = "command" + (state.busy ? " running" : !state.command && !state.pendingCommand ? "" : state.commandOk ? " ok" : " bad");
+      $("command-mark").textContent = state.busy ? "…" : !state.command && !state.pendingCommand ? "" : state.commandOk ? "✓" : "!";
+      $("command-text").textContent = text;
+      $("command-text").title = text;
+    }
+
+    function describe(message) {
+      const quote = (value) => {
+        const text = String(value || "").trim();
+        return /[\s"\\]/.test(text) || !text ? JSON.stringify(text) : text;
+      };
+      const branch = message.branch ? " " + quote(message.branch) : "";
+      switch (message.op) {
+        case "sync": return "gt sync --force" + (message.delete ? " --delete-all" : "");
+        case "submit": return "gt submit" + branch;
+        case "create": return "gt create" + (message.name && message.name.trim() ? " " + quote(message.name) : "") + " --all --message " + quote(message.message);
+        case "modify": return "gt modify --all" + (message.commit ? " --commit --message " + quote(message.message) : "");
+        case "checkout": return "gt checkout" + branch;
+        case "move": return "gt move" + branch + (message.onto ? " --onto " + quote(message.onto) : "");
+        case "delete": return "gt delete" + branch;
+        case "restack": return "gt restack";
+        case "fold": return "gt fold";
+        case "stage": return "git add --all";
+        case "unstage": return "git restore --staged .";
+        case "discard": return "git reset --hard";
+        default: return message.op ? "gt " + message.op : "gt";
+      }
+    }
+
+    function note(text) {
+      const el = document.createElement("div");
+      el.className = "empty";
+      el.textContent = text;
+      return el;
+    }
+
+    function actionButton(label, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.disabled = state.busy;
+      button.onclick = onClick;
+      return button;
+    }
+
+    function row(branch) {
+      const el = document.createElement("div");
+      el.className = "branch" + (branch.current ? " current" : "") + (branch.name === state.selected ? " picked" : "") + (branch.trunk ? " trunk" : "");
+      el.dataset.name = branch.name;
+      const rail = document.createElement("div");
+      rail.className = "rail";
+      rail.append(document.createElement("i"), document.createElement("b"));
       const name = document.createElement("div");
       name.className = "name";
       name.textContent = branch.name;
-      el.append(name);
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      const bits = [];
-      if (branch.detail) bits.push(branch.detail);
-      if (branch.trunk) bits.push("trunk");
-      if (branch.current) bits.push("current");
-      if (branch.needsRestack) bits.push("needs restack");
-      if (branch.frozen) bits.push("frozen");
-      if (branch.parent) bits.push("onto " + branch.parent);
-      meta.textContent = bits.join(" · ");
-      if (branch.pr) {
-        const pr = document.createElement("span");
-        pr.className = "pr";
-        pr.textContent = (bits.length ? " · " : "") + "#" + branch.pr;
-        meta.append(pr);
+      name.title = branch.name;
+      const badges = document.createElement("div");
+      badges.className = "badges";
+      if (branch.needsRestack) {
+        const mark = document.createElement("span");
+        mark.className = "warn";
+        mark.textContent = "restack";
+        badges.append(mark);
       }
-      el.append(meta);
-      el.onclick = () => {
-        if (!branch.key && branch.dirty) return;
-        state.selected = branch.name;
-        paint();
-        send({ op: "info", branch: branch.name });
+      if (branch.frozen) badges.append(document.createTextNode("frozen"));
+      if (branch.current && state.data.changedFiles > 0) badges.append(document.createTextNode(String(state.data.changedFiles)));
+      const pr = document.createElement("span");
+      pr.className = "pr";
+      pr.innerHTML = branch.pr ? ICONS.cloud : ICONS.cloudEmpty;
+      if (branch.pr) pr.append(document.createTextNode("#" + branch.pr));
+      badges.append(pr);
+      el.append(rail, name, badges);
+      if (!branch.trunk) el.draggable = true;
+      el.onclick = () => select(branch.name);
+      el.ondblclick = () => { if (!branch.trunk && !branch.current) send({ op: "checkout", branch: branch.name, confirmed: true }); };
+      el.ondragstart = (event) => {
+        if (branch.trunk) { event.preventDefault(); return; }
+        state.drag = branch.name;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", branch.name);
+        $("hint").hidden = false;
+        $("hint").textContent = "Move " + branch.name + "?";
       };
-      el.ondblclick = () => {
-        if (branch.dirty) return;
-        send({ op: "checkout", branch: branch.name, confirmed: true });
+      el.ondragover = (event) => {
+        if (!state.drag || state.drag === branch.name || isDescendant(branch.name, state.drag)) return;
+        event.preventDefault();
+        el.classList.add("drop");
+      };
+      el.ondragleave = () => el.classList.remove("drop");
+      el.ondrop = (event) => {
+        event.preventDefault();
+        el.classList.remove("drop");
+        const source = state.drag;
+        endDrag();
+        if (!source || source === branch.name || isDescendant(branch.name, source)) return;
+        send({ op: "move", confirmed: true, branch: source, onto: branch.name });
       };
       return el;
     }
 
-    function showForm(mode) {
-      state.mode = mode;
-      $("composer").hidden = false;
-      $("message").value = "";
-      $("extra").value = "";
-      $("message").hidden = mode === "move";
-      $("extra").hidden = mode === "modify";
-      $("commit-row").hidden = mode !== "modify";
-      $("commit").checked = !!(state.data && state.data.modifyCommit);
-      if (mode === "create") {
-        $("message").placeholder = "Commit message";
-        $("extra").placeholder = "Branch name (optional)";
-      } else if (mode === "modify") {
-        $("message").placeholder = "Commit message (for a new commit)";
-      } else {
-        $("extra").placeholder = "New parent branch";
-      }
+    function endDrag() {
+      state.drag = null;
+      $("hint").hidden = true;
+      for (const el of document.querySelectorAll(".drop")) el.classList.remove("drop");
     }
 
-    $("refresh").onclick = () => send({ op: "refresh" });
-    $("sync").onclick = () => {
-      if (confirm("Sync trunk, restack clean branches, and clean up merged branches?")) send({ op: "sync", confirmed: true });
-    };
-    $("submit").onclick = () => {
-      if (confirm("Submit this stack? gt will update the pull requests.")) send({ op: "submit", confirmed: true, branch: state.selected || undefined });
-    };
-    $("restack").onclick = () => send({ op: "restack", confirmed: true });
-    $("create").onclick = () => showForm("create");
-    $("modify").onclick = () => showForm("modify");
-    $("cancel").onclick = () => { $("composer").hidden = true; state.mode = null; };
-    $("apply").onclick = () => {
-      const mode = state.mode;
-      if (mode === "create") send({ op: "create", confirmed: true, message: $("message").value, name: $("extra").value, onto: state.selected || undefined });
-      if (mode === "modify") send({ op: "modify", confirmed: true, message: $("message").value, commit: $("commit").checked, branch: state.selected || undefined });
-      if (mode === "move") send({ op: "move", confirmed: true, onto: $("extra").value, branch: state.selected });
-      $("composer").hidden = true;
-      state.mode = null;
-    };
-    $("checkout").onclick = () => send({ op: "checkout", branch: state.selected, confirmed: true });
-    $("pr").onclick = () => send({ op: "pr", branch: state.selected, confirmed: true });
-    $("move").onclick = () => showForm("move");
-    $("delete").onclick = () => {
-      if (state.selected && confirm("Delete " + state.selected + " locally? The pull request stays open.")) {
-        send({ op: "delete", branch: state.selected, confirmed: true });
+    function currentBranch() {
+      return branches().find((branch) => branch.current) || null;
+    }
+
+    function onTrunk() {
+      const current = currentBranch();
+      return !current || current.trunk;
+    }
+
+    function select(name) {
+      state.selected = name;
+      paint();
+      if (name) send({ op: "info", branch: name });
+    }
+
+    function viewingWork() {
+      return !state.selected;
+    }
+
+    function paintSheet() {
+      const work = viewingWork();
+      const files = work ? workFiles() : parseFileRows(state.branchFiles[state.selected] || []);
+      $("sheet-title").textContent = work ? "UNCOMMITTED CHANGES" : state.selected;
+      $("sheet-count").textContent = String(files.length);
+      $("work-tools").hidden = !work;
+      $("composer").hidden = !work;
+      $("actions").hidden = !work;
+      $("checkout-actions").hidden = work;
+      const any = work && files.length > 0;
+      if (work) rememberChecks(files);
+      $("stage").disabled = state.busy || !any;
+      $("unstage").disabled = state.busy || !any;
+      $("discard").disabled = state.busy || !any;
+      if (work) updateBranchActions();
+      else updateCheckout();
+      const empty = work
+        ? "No uncommitted changes."
+        : (state.branchNote[state.selected] || "No files changed.");
+      renderFiles(files, empty, work);
+    }
+
+    function rememberChecks(files) {
+      const next = {};
+      for (const file of files) {
+        next[file.path] = Object.prototype.hasOwnProperty.call(state.checked, file.path) ? state.checked[file.path] : true;
       }
+      state.checked = next;
+    }
+
+    function chosenFiles() {
+      return workFiles().filter((file) => state.checked[file.path]);
+    }
+
+    function setAllChecks(on) {
+      for (const file of workFiles()) state.checked[file.path] = on;
+      paintSheet();
+    }
+
+    function hasChanges() {
+      return chosenFiles().length > 0;
+    }
+
+    function updateBranchActions() {
+      const titled = $("title").value.trim().length > 0;
+      const trunk = onTrunk();
+      const changes = hasChanges();
+      const modify = $("modify");
+      modify.hidden = trunk;
+      modify.disabled = state.busy || trunk || titled || !changes;
+      $("create").disabled = state.busy || !changes;
+    }
+
+    function updateCheckout() {
+      const branch = selectedBranch();
+      const current = branch && branch.current;
+      const button = $("checkout");
+      button.disabled = state.busy || !branch || branch.trunk || current;
+      button.textContent = current ? "Checked out" : "Check out";
+    }
+
+    function renderFiles(files, empty, checkable) {
+      const body = $("body");
+      body.replaceChildren();
+      if (!files.length) {
+        body.append(note(empty));
+        return;
+      }
+      for (const file of files) body.append(fileRow(file, checkable));
+    }
+
+    function fileRow(file, checkable) {
+      const row = document.createElement("div");
+      row.className = "file " + file.status;
+      if (checkable) {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = !!state.checked[file.path];
+        box.title = state.checked[file.path] ? "Included" : "Not included";
+        box.onclick = (event) => {
+          event.stopPropagation();
+          state.checked[file.path] = box.checked;
+          updateBranchActions();
+        };
+        row.append(box);
+      }
+      const dot = document.createElement("span");
+      dot.className = "dot " + file.status;
+      row.append(dot, document.createTextNode(file.path));
+      row.title = checkable ? file.path : "Diff against the parent branch";
+      row.onclick = () => send(checkable ? { op: "open", path: file.path } : { op: "open", path: file.path, branch: state.selected });
+      return row;
+    }
+
+    function createBranch() {
+      if (state.busy || !hasChanges()) return;
+      send({ op: "create", confirmed: true, message: $("title").value, paths: chosenFiles().map((file) => file.path) });
+    }
+
+    function modifyBranch() {
+      if (state.busy || onTrunk() || $("title").value.trim() || !hasChanges()) return;
+      send({ op: "modify", confirmed: true, commit: false, paths: chosenFiles().map((file) => file.path) });
+    }
+
+    function openMenu(anchor, items) {
+      const menu = $("menu");
+      menu.replaceChildren();
+      for (const item of items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = item.label;
+        button.disabled = !!item.disabled || state.busy;
+        button.onclick = () => { closeMenu(); item.run(); };
+        menu.append(button);
+      }
+      menu.hidden = false;
+      const rect = anchor.getBoundingClientRect();
+      const width = menu.offsetWidth;
+      let left = rect.left;
+      if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
+      menu.style.left = left + "px";
+      menu.style.top = (rect.bottom + 4) + "px";
+    }
+
+    function closeMenu() { $("menu").hidden = true; }
+
+    function branchMenuItems() {
+      const branch = selectedBranch();
+      return [
+        { label: "Submit", disabled: !branch || branch.trunk, run: () => send({ op: "submit", confirmed: true, branch: state.selected || undefined }) },
+        { label: branch && branch.current ? "Checked out" : "Check out", disabled: !branch || branch.current || branch.trunk, run: () => send({ op: "checkout", branch: state.selected, confirmed: true }) },
+        { label: "Modify the current branch", disabled: onTrunk() || $("title").value.trim().length > 0 || !hasChanges(), run: modifyBranch },
+        { label: "Restack", run: () => send({ op: "restack", confirmed: true }) },
+        { label: "Open pull request", disabled: !branch || !branch.pr, run: () => send({ op: "pr", branch: state.selected, confirmed: true }) },
+        { label: "Fold into parent", disabled: !branch || !branch.current, run: () => send({ op: "fold", confirmed: true }) },
+        { label: "Delete", disabled: !branch || branch.trunk, run: () => {
+          if (state.selected && confirm("Delete " + state.selected + " locally? The pull request stays open.")) {
+            send({ op: "delete", branch: state.selected, confirmed: true });
+          }
+        } }
+      ];
+    }
+
+    $("sync").onclick = () => send({ op: "sync", confirmed: true });
+    $("sync-menu").onclick = (event) => {
+      event.stopPropagation();
+      openMenu($("sync-menu"), [
+        { label: "Sync", run: () => send({ op: "sync", confirmed: true }) },
+        { label: "Sync and delete merged branches", run: () => {
+          if (confirm("Sync, then delete merged and closed branches?")) send({ op: "sync", confirmed: true, delete: true });
+        } }
+      ]);
     };
+    $("refresh").onclick = () => send({ op: "refresh" });
+    $("settings").onclick = () => send({ op: "settings" });
+    $("more").onclick = (event) => { event.stopPropagation(); openMenu($("more"), branchMenuItems()); };
+    $("title").addEventListener("input", updateBranchActions);
+    $("title").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (!$("create").disabled) createBranch();
+      }
+    });
+    $("modify").onclick = modifyBranch;
+    $("create").onclick = createBranch;
+    $("stage").onclick = () => { if (!$("stage").disabled) setAllChecks(true); };
+    $("unstage").onclick = () => { if (!$("unstage").disabled) setAllChecks(false); };
+    $("discard").onclick = () => {
+      if ($("discard").disabled) return;
+      if (confirm("Discard all uncommitted changes? This cannot be undone.")) send({ op: "discard", confirmed: true });
+    };
+    $("checkout").onclick = () => {
+      const branch = selectedBranch();
+      if (!branch || branch.current || branch.trunk) return;
+      send({ op: "checkout", branch: branch.name, confirmed: true });
+    };
+    $("collapse").onclick = () => $("sheet").classList.toggle("collapsed");
+    $("resizer").onpointerdown = (event) => {
+      event.preventDefault();
+      const sheet = $("sheet");
+      sheet.classList.remove("collapsed");
+      const startY = event.clientY;
+      const startH = sheet.getBoundingClientRect().height;
+      $("resizer").classList.add("dragging");
+      $("resizer").setPointerCapture(event.pointerId);
+      const move = (ev) => {
+        const next = Math.max(88, Math.min(window.innerHeight - 140, startH - (ev.clientY - startY)));
+        sheet.style.height = next + "px";
+      };
+      const up = () => {
+        $("resizer").classList.remove("dragging");
+        $("resizer").removeEventListener("pointermove", move);
+        $("resizer").removeEventListener("pointerup", up);
+      };
+      $("resizer").addEventListener("pointermove", move);
+      $("resizer").addEventListener("pointerup", up);
+    };
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".menu") && !event.target.closest("#sync-menu") && !event.target.closest("#more")) closeMenu();
+    });
+    document.addEventListener("dragover", (event) => {
+      if (!state.drag) return;
+      $("hint").style.left = (event.clientX + 12) + "px";
+      $("hint").style.top = (event.clientY + 14) + "px";
+    });
+    document.addEventListener("dragend", endDrag);
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeMenu(); });
+
+    function rememberSelection(message) {
+      const names = (message.branches || []).map((branch) => branch.name);
+      if (state.selected && !names.includes(state.selected)) state.selected = null;
+    }
 
     function onPluginMessage(text) {
       let message;
       try { message = JSON.parse(text); } catch { return; }
-      state.busy = false;
-      if (message.type === "info") {
-        $("info").textContent = message.text || "";
+      if (message.type === "files") {
+        if (message.branch) {
+          state.branchFiles[message.branch] = message.files || [];
+          state.branchNote[message.branch] = message.error || "";
+        }
+        if (state.selected === message.branch) paintSheet();
         return;
       }
+      state.busy = false;
+      state.pendingCommand = null;
       if (message.type === "error") {
-        $("banner").hidden = false;
-        $("banner").textContent = message.message || "gt failed";
+        state.notice = message.message || "gt failed";
+        if (message.command) {
+          state.command = message.command;
+          state.commandOk = false;
+        }
+        paint();
+        return;
       }
       if (message.type === "state") {
         state.data = message;
-        if (message.operation) $("status").textContent = message.status + " · " + message.operation;
+        if (message.command) {
+          state.command = message.command;
+          state.commandOk = message.commandOk !== false;
+          if (state.commandOk && /^gt (create|modify)\b/.test(message.command)) $("title").value = "";
+        }
+        rememberSelection(message);
         paint();
+        if (state.selected) send({ op: "info", branch: state.selected });
       }
     }
 
@@ -283,7 +822,7 @@
       openidea.onMessage(onPluginMessage);
       send({ op: "ready" });
     } else {
-      $("status").textContent = "Open this panel inside OpenIDEA.";
+      $("stack").append(note("Open this panel inside OpenIDEA."));
     }
   </script>
 </body>
