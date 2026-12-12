@@ -1,11 +1,11 @@
 id = "syntaxlexx.graphite-stacks"
 name = "Graphite: visual Git for stacked PRs"
-version = "0.2.15"
+version = "0.2.16"
 description = "Create, stack, and submit pull requests with the Graphite CLI."
 authors = ["SyntaxLexx"]
 homepage = "https://github.com/syntaxlexx/openidea-graphite"
 license = "MIT"
-change-notes = "0.2.15 — Delete an unsubmitted top branch and stage its files."
+change-notes = "0.2.16 — Delete the branch you selected after an external checkout, and stage both sides of a rename."
 categories = ["vcs"]
 icon = "icon.svg"
 engines.openidea = "^1.21"
