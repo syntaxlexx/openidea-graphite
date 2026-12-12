@@ -319,7 +319,10 @@ pub fn parse_name_status_lines(text: &str) -> Vec<String> {
     files
 }
 
-/// `git status --porcelain=v1 -z` as `status\tpath` rows. Renames keep the new path.
+/// `git status --porcelain=v1 -z` as `status\tpath` rows.
+/// A rename is `renamed\tdestination\tsource`. With `-z`, Git prints the new path
+/// first and the old path second (`R  new.txt\0old.txt\0`), the reverse of
+/// `git diff --name-status -z`.
 pub fn parse_porcelain(text: &str) -> Vec<String> {
     let mut parts = text.split('\0').filter(|part| !part.is_empty());
     let mut files = Vec::new();
@@ -327,11 +330,16 @@ pub fn parse_porcelain(text: &str) -> Vec<String> {
         let Some(status) = head.get(..2) else { continue };
         let path = head.get(3..).unwrap_or("");
         let renamed = status.as_bytes().iter().any(|byte| matches!(byte, b'R' | b'C'));
-        let path = if renamed { parts.next().unwrap_or(path) } else { path };
+        let source = if renamed { parts.next().filter(|path| !path.is_empty()) } else { None };
         if path.is_empty() {
             continue;
         }
-        files.push(format!("{}\t{path}", porcelain_status(status)));
+        let mut row = format!("{}\t{path}", porcelain_status(status));
+        if let Some(source) = source {
+            row.push('\t');
+            row.push_str(source);
+        }
+        files.push(row);
     }
     files
 }
@@ -426,7 +434,7 @@ info: ready
 
     #[test]
     fn porcelain_lists_unstaged_and_untracked_files() {
-        let text = " M src/lib.rs\0?? notes.txt\0A  added.txt\0 D gone.txt\0R  old.txt\0new.txt\0";
+        let text = " M src/lib.rs\0?? notes.txt\0A  added.txt\0 D gone.txt\0R  new.txt\0old.txt\0";
         assert_eq!(
             parse_porcelain(text),
             [
@@ -434,7 +442,7 @@ info: ready
                 "untracked\tnotes.txt",
                 "added\tadded.txt",
                 "deleted\tgone.txt",
-                "renamed\tnew.txt",
+                "renamed\tnew.txt\told.txt",
             ]
         );
     }

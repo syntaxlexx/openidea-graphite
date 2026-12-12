@@ -19,7 +19,7 @@ The install page asks for these capabilities:
 | Capability | Why |
 | --- | --- |
 | `process:gt` | Read the stack (`gt state`, `gt log`) and run Graphite commands: create, modify, submit, sync, checkout, restack, and `gt pop` when deleting an unsubmitted branch. The host runs the `gt` binary directly, not a shell. |
-| `process:git` | List uncommitted files (`git status`), list the files a branch changed (`git diff`), read blob contents for the diff view (`git show`), stage the files chosen for create or modify, stage the files left behind by `gt pop`, and discard the working tree when you confirm that. |
+| `process:git` | The host runs the `git` binary directly, not a shell. `gt` does not change the index or worktree for these actions. `git status`, `git diff`, and `git show` read uncommitted files, the files a branch changed, and blob contents for the diff view. Create and Modify run `git reset` and then `git add` on the checked paths, including both sides of a rename, so the index contains only that selection. After `gt pop`, `git add` stages the files that command left behind. Discard asks in the panel first, then runs `git reset --hard`, which restores tracked files in the index and worktree, and `git clean -fd`, which deletes untracked files and directories. |
 | `project.read` | Find the project root so `gt` and `git` run in that repository, and open files and diffs inside it. |
 | `vcs.read` | Read the checked-out branch and whether a rebase is in progress. |
 | `events` | Refresh the file list when a file is saved or the repository changes, and move the tool window when the Sidebar setting changes. |

@@ -430,17 +430,32 @@
       const files = [];
       for (const row of rows) {
         if (row && typeof row === "object") {
-          if (row.path) files.push({ path: String(row.path), status: fileKind(row.status) });
+          if (row.path) {
+            files.push({
+              path: String(row.path),
+              source: row.source ? String(row.source) : "",
+              status: fileKind(row.status)
+            });
+          }
           continue;
         }
-        const text = String(row);
-        const tab = text.indexOf("\t");
-        const status = tab === -1 ? "modified" : text.slice(0, tab);
-        const path = tab === -1 ? text : text.slice(tab + 1);
-        if (path) files.push({ path, status: fileKind(status) });
+        const parts = String(row).split("\t");
+        const status = parts.length > 1 ? parts[0] : "modified";
+        const path = parts.length > 1 ? parts[1] : parts[0];
+        const source = parts.length > 2 ? parts[2] : "";
+        if (path) files.push({ path, source, status: fileKind(status) });
       }
       files.sort((a, b) => a.path.localeCompare(b.path));
       return files;
+    }
+
+    function stagedPaths(files) {
+      const paths = [];
+      for (const file of files) {
+        paths.push(file.path);
+        if (file.source) paths.push(file.source);
+      }
+      return paths;
     }
 
     function fileKind(status) {
@@ -708,7 +723,8 @@
       name.className = "file-name";
       name.textContent = file.path;
       row.append(dot, name);
-      row.title = checkable ? file.path : "Diff against the parent branch";
+      const label = file.source ? file.source + " → " + file.path : file.path;
+      row.title = checkable ? label : "Diff against the parent branch";
       row.onclick = () => send(checkable ? { op: "open", path: file.path } : { op: "open", path: file.path, branch: state.selected });
       if (!checkable) {
         const open = document.createElement("button");
@@ -728,12 +744,12 @@
 
     function createBranch() {
       if (state.busy || !hasChanges()) return;
-      send({ op: "create", confirmed: true, message: $("title").value, paths: chosenFiles().map((file) => file.path) });
+      send({ op: "create", confirmed: true, message: $("title").value, paths: stagedPaths(chosenFiles()) });
     }
 
     function modifyBranch() {
       if (state.busy || onTrunk() || $("title").value.trim() || !hasChanges()) return;
-      send({ op: "modify", confirmed: true, commit: false, paths: chosenFiles().map((file) => file.path) });
+      send({ op: "modify", confirmed: true, commit: false, paths: stagedPaths(chosenFiles()) });
     }
 
     function topBranchName() {

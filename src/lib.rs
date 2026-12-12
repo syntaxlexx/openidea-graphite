@@ -1118,6 +1118,127 @@ mod tests {
         assert!(commands.iter().any(|args| args.get(1).map(String::as_str) == Some("pop")), "{commands:?}");
         assert_eq!(popped_on.as_deref(), Some("feature-a"));
     }
+
+    #[test]
+    fn create_restages_both_sides_of_a_real_rename() {
+        let repo = std::env::temp_dir().join(format!("graphite-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).expect("temp repo");
+        let _cleanup = RemoveOnDrop(&repo);
+
+        fn git(repo: &std::path::Path, args: &[&str]) -> std::process::Output {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .output()
+                .expect("git");
+            assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+            out
+        }
+
+        git(&repo, &["init", "-b", "main"]);
+        git(&repo, &["config", "user.email", "t@example.com"]);
+        git(&repo, &["config", "user.name", "t"]);
+        git(&repo, &["config", "core.autocrlf", "false"]);
+        std::fs::write(repo.join("old.txt"), "hello rename\n").unwrap();
+        git(&repo, &["add", "--", "old.txt"]);
+        git(&repo, &["commit", "-m", "init"]);
+        git(&repo, &["mv", "old.txt", "new.txt"]);
+        let porcelain = String::from_utf8(
+            git(&repo, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]).stdout,
+        )
+        .unwrap();
+        assert_eq!(porcelain, "R  new.txt\0old.txt\0");
+
+        let repo_for_plugin = repo.clone();
+        let mock = MockHost::install().with_capabilities(&[
+            "project.read",
+            "vcs.read",
+            "events",
+            "process:gt",
+            "process:git",
+        ]);
+        mock.on_process("git", move |args, _| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_for_plugin)
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .output()
+                .expect("git");
+            Ok(ProcessOutput {
+                status: out.status.code(),
+                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            })
+        });
+        mock.on_process("gt", |args, _| {
+            let stdout = if args.get(1).map(String::as_str) == Some("state") {
+                r#"{"main":{"trunk":true}}"#.to_owned()
+            } else {
+                String::new()
+            };
+            Ok(ProcessOutput { status: Some(0), stdout, stderr: String::new() })
+        });
+        mock.set_vcs_status(Some(RepositoryStatus { branch: Some("main".into()), ..RepositoryStatus::default() }));
+
+        let mut plugin = Graphite::default();
+        let ctx = mock.invocation();
+        Views::handle(&mut plugin, "stack-right", ViewEvent::Message(r#"{"op":"ready"}"#.into()), &ctx).unwrap();
+        let loaded = mock
+            .view_messages()
+            .into_iter()
+            .rev()
+            .find(|(_, body)| body.contains("\"type\":\"state\""))
+            .map(|(_, body)| body)
+            .expect("ready publishes the stack");
+        let value: serde_json::Value = serde_json::from_str(&loaded).unwrap();
+        let row = value["files"]
+            .as_array()
+            .and_then(|files| files.iter().find_map(|file| file.as_str().filter(|row| row.starts_with("renamed\t"))))
+            .expect("rename row")
+            .to_owned();
+        let mut parts = row.split('\t');
+        assert_eq!(parts.next(), Some("renamed"));
+        let destination = parts.next().unwrap();
+        let source = parts.next().expect("rename keeps its source");
+        assert_eq!((destination, source), ("new.txt", "old.txt"));
+
+        let message = serde_json::json!({
+            "op": "create",
+            "confirmed": true,
+            "message": "keep the rename",
+            "paths": [destination, source],
+        })
+        .to_string();
+        let ctx = mock.invocation();
+        Views::handle(&mut plugin, "stack-right", ViewEvent::Message(message), &ctx).unwrap();
+        if let Some((_, body)) = mock.view_messages().into_iter().find(|(_, body)| body.contains("\"type\":\"error\"")) {
+            panic!("create failed: {body}");
+        }
+        let add = mock
+            .process_runs()
+            .into_iter()
+            .find(|run| run.program == "git" && run.args.first().map(String::as_str) == Some("add"))
+            .expect("git add");
+        assert_eq!(add.args.iter().map(String::as_str).collect::<Vec<_>>(), ["add", "--", "new.txt", "old.txt"]);
+
+        let after = String::from_utf8(git(&repo, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]).stdout).unwrap();
+        assert_eq!(after, "R  new.txt\0old.txt\0");
+        let blob = String::from_utf8(git(&repo, &["show", ":new.txt"]).stdout).unwrap();
+        assert_eq!(blob, "hello rename\n");
+    }
+
+    struct RemoveOnDrop<'a>(&'a std::path::Path);
+    impl Drop for RemoveOnDrop<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0);
+        }
+    }
 }
 
 register_plugin!(Graphite, views);
