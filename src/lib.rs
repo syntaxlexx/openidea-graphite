@@ -148,7 +148,15 @@ impl Graphite {
         form: Option<&PageAction>,
     ) -> Result<Option<String>, Error> {
         let project = project(ctx)?;
-        let current = self.current.clone().or_else(|| current_branch(&project).ok().flatten());
+        // `self.current` lags an external checkout until the VCS event arrives.
+        // A mutation has to read the worktree or it will act on the panel's branch.
+        let current = match current_branch(&project) {
+            Ok(branch) => {
+                self.current = branch.clone();
+                branch
+            }
+            Err(_) => self.current.clone(),
+        };
         let target = target_branch(ctx, arg)?;
         if matches!(id, "create" | "modify") {
             if let Some(paths) = form.and_then(|form| form.paths.as_deref()) {
@@ -335,7 +343,11 @@ fn command_args(
                 "Delete this branch?",
                 "gt pop deletes an unsubmitted branch and stages its files as uncommitted changes.",
             )?;
-            if let Some(name) = target.filter(|name| current != Some(*name)) {
+            // `gt pop` deletes HEAD and takes no branch argument. Check out the
+            // requested branch unless the repository is already on it. The panel
+            // cache must not skip this; it can still name the previous branch.
+            let checked_out = current_branch(project).ok().flatten();
+            if let Some(name) = target.filter(|name| checked_out.as_deref() != Some(*name)) {
                 run(project, "Graphite: checkout", &gt::checkout(name).map_err(invalid)?)?;
             }
             Ok(gt::argv("pop", &[]))
@@ -983,7 +995,21 @@ fn is_project_path(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use openidea_plugin::mock::MockHost;
+    use openidea_plugin::views::{ViewEvent, Views};
+    use openidea_plugin::{ProcessOutput, RepositoryStatus};
+
     use super::view_for_side;
+    use super::Graphite;
+
+    const STACK: &str = r#"{
+  "main": { "trunk": true },
+  "feature-a": { "parents": [{ "ref": "main", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }] },
+  "feature-b": { "parents": [{ "ref": "main", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }] }
+}"#;
 
     #[test]
     fn sidebar_defaults_to_the_right_stripe() {
@@ -998,6 +1024,99 @@ mod tests {
         assert!(!super::is_project_path("../secret"));
         assert!(!super::is_project_path("/etc/passwd"));
         assert!(!super::is_project_path("C:/Windows"));
+    }
+
+    /// Delete branch & stage files after the panel loaded, without a VCS event in between.
+    fn pop_feature_a(checked_out: &str) -> (Vec<Vec<String>>, Option<String>) {
+        let mock = MockHost::install().with_capabilities(&[
+            "project.read",
+            "vcs.read",
+            "events",
+            "process:gt",
+            "process:git",
+        ]);
+        let head = Rc::new(RefCell::new("feature-a".to_owned()));
+        let popped_on = Rc::new(RefCell::new(None));
+        let head_gt = Rc::clone(&head);
+        let popped_gt = Rc::clone(&popped_on);
+        mock.on_process("gt", move |args, _| {
+            let command = args.get(1).map(String::as_str);
+            if command == Some("checkout") {
+                if let Some(name) = args.get(2) {
+                    *head_gt.borrow_mut() = name.clone();
+                }
+            }
+            if command == Some("pop") {
+                *popped_gt.borrow_mut() = Some(head_gt.borrow().clone());
+            }
+            let stdout = if command == Some("state") { STACK.to_owned() } else { String::new() };
+            Ok(ProcessOutput { status: Some(0), stdout, stderr: String::new() })
+        });
+        mock.on_process("git", |_, _| Ok(ProcessOutput { status: Some(0), stdout: String::new(), stderr: String::new() }));
+        mock.set_vcs_status(Some(RepositoryStatus { branch: Some("feature-a".into()), ..RepositoryStatus::default() }));
+
+        let mut plugin = Graphite::default();
+        let ctx = mock.invocation();
+        Views::handle(&mut plugin, "stack-right", ViewEvent::Message(r#"{"op":"ready"}"#.into()), &ctx).unwrap();
+        let loaded = mock
+            .view_messages()
+            .into_iter()
+            .rev()
+            .find(|(_, body)| body.contains("\"type\":\"state\""))
+            .map(|(_, body)| body)
+            .expect("ready publishes the stack");
+        assert!(loaded.contains("\"current\":\"feature-a\""), "{loaded}");
+        assert!(loaded.contains("\"name\":\"feature-a\"") && loaded.contains("\"name\":\"feature-b\""), "{loaded}");
+
+        if checked_out != "feature-a" {
+            *head.borrow_mut() = checked_out.to_owned();
+            mock.set_vcs_status(Some(RepositoryStatus {
+                branch: Some(checked_out.into()),
+                ..RepositoryStatus::default()
+            }));
+        }
+        let ctx = mock.invocation();
+        Views::handle(
+            &mut plugin,
+            "stack-right",
+            ViewEvent::Message(r#"{"op":"pop","branch":"feature-a","confirmed":true}"#.into()),
+            &ctx,
+        )
+        .unwrap();
+        if let Some((_, body)) = mock.view_messages().into_iter().find(|(_, body)| body.contains("\"type\":\"error\"")) {
+            panic!("pop failed: {body}");
+        }
+        let commands = mock
+            .process_runs()
+            .into_iter()
+            .filter(|run| run.program == "gt")
+            .map(|run| run.args)
+            .collect();
+        let popped_on = popped_on.borrow().clone();
+        (commands, popped_on)
+    }
+
+    #[test]
+    fn pop_checks_out_the_requested_branch_after_an_external_checkout() {
+        let (commands, popped_on) = pop_feature_a("feature-b");
+        let checkout = commands.iter().position(|args| args.get(1).map(String::as_str) == Some("checkout"));
+        let pop = commands.iter().position(|args| args.get(1).map(String::as_str) == Some("pop"));
+        let checkout = checkout.expect("checkout feature-a before pop");
+        let pop = pop.expect("gt pop");
+        assert!(checkout < pop, "{commands:?}");
+        assert_eq!(commands[checkout].get(2).map(String::as_str), Some("feature-a"));
+        assert_eq!(popped_on.as_deref(), Some("feature-a"));
+    }
+
+    #[test]
+    fn pop_targets_the_loaded_branch_when_the_checkout_is_unchanged() {
+        let (commands, popped_on) = pop_feature_a("feature-a");
+        assert!(
+            commands.iter().all(|args| args.get(1).map(String::as_str) != Some("checkout")),
+            "{commands:?}"
+        );
+        assert!(commands.iter().any(|args| args.get(1).map(String::as_str) == Some("pop")), "{commands:?}");
+        assert_eq!(popped_on.as_deref(), Some("feature-a"));
     }
 }
 
